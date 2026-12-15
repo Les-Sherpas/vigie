@@ -1,0 +1,145 @@
+{
+  "key": "c97b2085786b650e0a3b2e39a356402164e9249792cd7709983b9f2a83291598",
+  "cases": [
+    {
+      "name": "valid",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v1=102721d8b4031294ad92d5674f1cd045268671596129f0ddfebd2ee008455190",
+      "now": 1796000000,
+      "valid": true,
+      "why": "ok"
+    },
+    {
+      "name": "valid_non_ascii_body",
+      "timestamp": 1796000001,
+      "id": "01KBQ3R7A2C6E8G0J2K4M6P8RT",
+      "body": "{\"id\":\"01KBQ3R7A2C6E8G0J2K4M6P8RT\",\"type\":\"scan.report\",\"ts\":1796000001,\"data\":{\"source\":\"slack\",\"text\":\"Réunion déplacée à 15 h — « urgent » 🚀\"}}",
+      "signature": "v1=1b7dbf88c148ae22103acdf79c2491d74dc033bdf64a2f691ac15122043a3d91",
+      "now": 1796000001,
+      "valid": true,
+      "why": "ok"
+    },
+    {
+      "name": "valid_ping_empty_data",
+      "timestamp": 1796000002,
+      "id": "01KBQ3R8B3D7F9H1K3M5P7R9SV",
+      "body": "{\"id\":\"01KBQ3R8B3D7F9H1K3M5P7R9SV\",\"type\":\"ping\",\"ts\":1796000002,\"data\":{}}",
+      "signature": "v1=129f8173ad8173fc1a70dec7f4b543bc2487457d5e5ac1bc6481b3945a988138",
+      "now": 1796000002,
+      "valid": true,
+      "why": "ok"
+    },
+    {
+      "name": "valid_at_300_s_behind",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v1=102721d8b4031294ad92d5674f1cd045268671596129f0ddfebd2ee008455190",
+      "now": 1796000300,
+      "valid": true,
+      "why": "ok"
+    },
+    {
+      "name": "valid_at_300_s_ahead",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v1=102721d8b4031294ad92d5674f1cd045268671596129f0ddfebd2ee008455190",
+      "now": 1795999700,
+      "valid": true,
+      "why": "ok"
+    },
+    {
+      "name": "stale_301_s_behind",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v1=102721d8b4031294ad92d5674f1cd045268671596129f0ddfebd2ee008455190",
+      "now": 1796000301,
+      "valid": false,
+      "why": "stale"
+    },
+    {
+      "name": "stale_301_s_ahead",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v1=102721d8b4031294ad92d5674f1cd045268671596129f0ddfebd2ee008455190",
+      "now": 1795999699,
+      "valid": false,
+      "why": "stale"
+    },
+    {
+      "name": "tampered_body",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"LOW\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v1=102721d8b4031294ad92d5674f1cd045268671596129f0ddfebd2ee008455190",
+      "now": 1796000000,
+      "valid": false,
+      "why": "tampered"
+    },
+    {
+      "name": "tampered_id",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R7A2C6E8G0J2K4M6P8RT",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v1=102721d8b4031294ad92d5674f1cd045268671596129f0ddfebd2ee008455190",
+      "now": 1796000000,
+      "valid": false,
+      "why": "tampered"
+    },
+    {
+      "name": "tampered_timestamp",
+      "timestamp": 1796000001,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v1=102721d8b4031294ad92d5674f1cd045268671596129f0ddfebd2ee008455190",
+      "now": 1796000000,
+      "valid": false,
+      "why": "tampered"
+    },
+    {
+      "name": "wrong_key",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v1=330c48a0df45c58f1b0d89d8701c5961f4ac0c7066ae196a62aa22a8a3ad8342",
+      "now": 1796000000,
+      "valid": false,
+      "why": "bad_signature"
+    },
+    {
+      "name": "not_hex",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v1=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "now": 1796000000,
+      "valid": false,
+      "why": "bad_signature"
+    },
+    {
+      "name": "no_version_prefix",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "102721d8b4031294ad92d5674f1cd045268671596129f0ddfebd2ee008455190",
+      "now": 1796000000,
+      "valid": false,
+      "why": "bad_signature"
+    },
+    {
+      "name": "wrong_version",
+      "timestamp": 1796000000,
+      "id": "01KBQ3R6Y0M4Z8F2W9N5D7H3XA",
+      "body": "{\"id\":\"01KBQ3R6Y0M4Z8F2W9N5D7H3XA\",\"type\":\"proposal.unsure\",\"ts\":1796000000.5,\"data\":{\"proposal_id\":\"Bx\",\"title\":\"Reply to the landlord\",\"level\":\"HIGH\",\"source\":\"gmail\",\"evidence\":\"she asked twice\"}}",
+      "signature": "v2=102721d8b4031294ad92d5674f1cd045268671596129f0ddfebd2ee008455190",
+      "now": 1796000000,
+      "valid": false,
+      "why": "bad_signature"
+    }
+  ]
+}

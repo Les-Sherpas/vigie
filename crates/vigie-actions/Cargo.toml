@@ -1,0 +1,28 @@
+[package]
+name = "vigie-actions"
+description = "Follow-up runs and replies"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+vigie-core = { workspace = true, features = ["rt", "sqlite"] }
+vigie-db.workspace = true
+vigie-store.workspace = true
+vigie-channels.workspace = true
+vigie-model.workspace = true
+vigie-scout.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+vigie-testkit.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

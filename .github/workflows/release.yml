@@ -1,0 +1,222 @@
+# A tag `v<version>` publishes that version (spec §10.2): the release `Vigie v<version>` with seven assets,
+#   vigie-x86_64-unknown-linux-gnu.tar.gz, vigie-aarch64-unknown-linux-gnu.tar.gz, vigie-aarch64-apple-darwin.tar.gz
+#       (each holding vigie and vigied),
+#   openapi.json, verbs.json, hooks-vectors.json (the contract artefacts the integrator pins),
+#   SHA256SUMS over the six others.
+# The version is the Cargo workspace's: a tag that is not `v` + the `vigie` crate's version, or whose macOS binary does
+# not report `vigie <version>`, fails before anything is published.
+#
+# Jobs, ordered by `needs`: linux and macos build and hand their files over as run artefacts; assemble writes
+# SHA256SUMS and refuses any asset list but the seven; publish, on a tag only, attests every asset's build provenance
+# and creates the release as a draft, attaches the archives and JSON files, then SHA256SUMS,
+# then makes it visible. A failed build or check publishes nothing.
+#
+# Dry run: a workflow_dispatch (on any branch) and a pull request that touches this workflow or the tools script run
+# linux, macos and assemble, and stop there: nothing is published, no credential is reached.
+#
+# Credentials: none stored. publish runs in the `release` environment (deploys from main and v* tags only; each run
+# waits for a maintainer's approval) with the workflow's own token, scoped by the job's `permissions` to this repository's
+# contents, and GitHub OIDC for the provenance attestation. The build jobs read the repository only and hold nothing.
+# The linux job builds in the Rust image pinned by digest (bookworm, glibc 2.36: the archives run on Debian 12 and
+# later); the aarch64 archive is cross-compiled. No cache is restored: these bytes ship. Every action is pinned to the
+# commit its comment names.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/ci/install-tools.sh
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The tag being published; empty on a dry run.
+  TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: docker.io/library/rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+          rustup show active-toolchain
+          scripts/ci/install-tools.sh /usr/local/bin just
+      - name: the tag is the vigie crate's version
+        if: ${{ env.TAG != '' }}
+        run: |
+          set -euo pipefail
+          id="$(cargo pkgid -p vigie)"
+          crate="${id##*[#@]}"
+          if [ "${TAG#v}" != "$crate" ]; then
+            echo "FATAL: tag $TAG is not v$crate (the vigie crate's version)" >&2
+            exit 1
+          fi
+      # The runner is x86_64: the x86_64 archive builds natively, the aarch64 one with the cross C toolchain the
+      # cc-built crates need (aws-lc-sys, ring, libsqlite3-sys).
+      - name: build and package
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y -qq gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross file >/dev/null
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+          export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
+          export CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++
+          export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
+          mkdir -p dist
+          for spec in 'x86_64-unknown-linux-gnu x86-64' 'aarch64-unknown-linux-gnu ARM aarch64'; do
+            target="${spec%% *}"
+            arch="${spec#* }"
+            cargo build --release --locked --target "$target" -p vigie -p vigied
+            for bin in vigie vigied; do
+              file "target/$target/release/$bin" | grep -q "$arch" || { echo "FATAL: not $arch: $(file "target/$target/release/$bin")" >&2; exit 1; }
+            done
+            tar -C "target/$target/release" -czf "dist/vigie-$target.tar.gz" vigie vigied
+          done
+          just openapi
+          just verbs
+          test -s target/openapi.json && test -s target/verbs.json
+          cp target/openapi.json target/verbs.json dist/
+          cp crates/vigie-hooks/tests/hooks-vectors.json dist/hooks-vectors.json
+          (cd dist && sha256sum -- *)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin
+          rustup show active-toolchain
+      # On a tag the binary must report the tag's version; on a dry run, the crate's.
+      - name: build and package
+        run: |
+          set -euo pipefail
+          target=aarch64-apple-darwin
+          cargo build --release --locked --target "$target" -p vigie -p vigied
+          if [ -n "$TAG" ]; then
+            version="${TAG#v}"
+          else
+            id="$(cargo pkgid -p vigie)"
+            version="${id##*[#@]}"
+          fi
+          reported="$("target/$target/release/vigie" --version)"
+          [ "$reported" = "vigie $version" ] || { echo "FATAL: the binary says '$reported', expected 'vigie $version'" >&2; exit 1; }
+          for bin in vigie vigied; do
+            file "target/$target/release/$bin" | grep -q 'Mach-O 64-bit executable arm64' \
+              || { echo "FATAL: $(file "target/$target/release/$bin")" >&2; exit 1; }
+          done
+          mkdir -p dist
+          tar -C "target/$target/release" -czf "dist/vigie-$target.tar.gz" vigie vigied
+          (cd dist && shasum -a 256 -- *)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # Every asset the release carries; this job refuses to hand over anything else or less.
+      ASSETS: >-
+        vigie-aarch64-apple-darwin.tar.gz
+        vigie-aarch64-unknown-linux-gnu.tar.gz
+        vigie-x86_64-unknown-linux-gnu.tar.gz
+        openapi.json
+        verbs.json
+        hooks-vectors.json
+        SHA256SUMS
+    steps:
+      # Every artefact of the run so far: linux's and macos's.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+          path: dist
+      - name: SHA256SUMS and the asset list
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          (cd dist && sha256sum -- * >SHA256SUMS && cat SHA256SUMS)
+          want="$(printf '%s\n' $ASSETS | sort)"
+          have="$(cd dist && printf '%s\n' * | sort)"
+          if [ "$want" != "$have" ]; then
+            echo "FATAL: dist holds other assets than ASSETS" >&2
+            diff <(echo "$want") <(echo "$have") >&2 || true
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: assemble
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      # `gh attestation verify <asset> --repo Les-Sherpas/vigie` proves an asset came out of this workflow at
+      # the tag's commit.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      # A re-run finds the release it (or an earlier run) created, draft or published. The checksums land last, then
+      # the release becomes visible.
+      - name: publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --draft --verify-tag --title "Vigie $TAG" --generate-notes
+          gh release upload "$TAG" --clobber $(cd dist && ls | grep -vx SHA256SUMS | sed 's#^#dist/#')
+          gh release upload "$TAG" --clobber dist/SHA256SUMS
+          gh release edit "$TAG" --draft=false
+          gh release view "$TAG" --json isDraft,url,assets --jq '{isDraft, url, assets: [.assets[].name]}'

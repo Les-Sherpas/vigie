@@ -1,0 +1,20 @@
+[package]
+name = "vigie-db"
+description = "Vigie's SQLite db: migration 1 is the whole schema (schema.sql), WAL, next_id over one sequence"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+vigie-core = { workspace = true, features = ["sqlite"] }
+rusqlite.workspace = true
+# Log lines: `tracing` events, written by the subscriber `vigied` installs.
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

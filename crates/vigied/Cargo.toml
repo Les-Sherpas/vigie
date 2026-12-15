@@ -1,0 +1,31 @@
+[package]
+name = "vigied"
+description = "Vigie's daemon: the HTTP API over vigie.db"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+vigie-core = { workspace = true, features = ["rt"] }
+vigie-db.workspace = true
+vigie-api.workspace = true
+vigie-channels.workspace = true
+vigie-model.workspace = true
+vigie-scout.workspace = true
+vigie-actions.workspace = true
+vigie-hooks.workspace = true
+vigie-notify.workspace = true
+serde_json.workspace = true
+axum.workspace = true
+tokio.workspace = true
+jiff.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

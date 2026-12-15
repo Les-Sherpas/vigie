@@ -1,0 +1,4 @@
+[toolchain]
+# The exact patch release: a patch can add a clippy lint, and the gate runs clippy with -D warnings.
+channel = "1.100.1"
+components = ["clippy", "rustfmt", "llvm-tools"]

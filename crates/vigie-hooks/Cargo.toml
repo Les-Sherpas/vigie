@@ -1,0 +1,31 @@
+[package]
+name = "vigie-hooks"
+description = "The webhook outbox, signing, the event inbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+vigie-core = { workspace = true, features = ["rt", "sqlite"] }
+vigie-db.workspace = true
+vigie-store.workspace = true
+vigie-scout.workspace = true
+# HMAC-SHA256 of webhooks and events (`sign`), on the crypto vigie-core already builds.
+aws-lc-rs.workspace = true
+rusqlite.workspace = true
+url.workspace = true
+amqprs.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+vigie-testkit.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

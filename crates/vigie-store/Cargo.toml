@@ -1,0 +1,28 @@
+[package]
+name = "vigie-store"
+description = "To-dos, journal and undo, sources, ticket links, FTS search, bands and facets, proposals, dedupe, commitments, follow-up rows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+vigie-core = { workspace = true, features = ["sqlite"] }
+vigie-db.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Follow-up times: RFC 3339 instants and dates (`followups::due_ts`).
+jiff.workspace = true
+# Titles' keys and sources' keys (`dedupe`).
+regex.workspace = true
+unicode-normalization.workspace = true
+# A reset's backup is written in a private directory before it is linked into place (`reset::vacuum_into_private`).
+tempfile.workspace = true
+
+[dev-dependencies]
+vigie-testkit.workspace = true
+
+[lints]
+workspace = true

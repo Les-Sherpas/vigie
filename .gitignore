@@ -1,0 +1,10 @@
+/target
+*.db
+*.db-wal
+*.db-shm
+.env*
+# Credential exports carry live tokens; one `git add -A` would publish them.
+credentials.json
+*.credentials.json
+# The release workflows package into dist/.
+/dist

@@ -1,0 +1,28 @@
+[package]
+name = "vigie-notify"
+description = "ntfy pushes, the verdict collector and the daily sealed backup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+vigie-core = { workspace = true, features = ["rt", "sqlite"] }
+vigie-channels.workspace = true
+vigie-scout.workspace = true
+age.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+vigie-db.workspace = true
+vigie-store.workspace = true
+vigie-testkit.workspace = true
+
+[lints]
+workspace = true

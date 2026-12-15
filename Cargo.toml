@@ -1,0 +1,167 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.3.1"
+edition = "2024"
+license = "MIT"
+rust-version = "1.100"
+
+# A shared dependency table: a crate adds `<dep>.workspace = true`. Only what a crate names is built.
+[workspace.dependencies]
+vigie-core = { path = "crates/vigie-core" }
+vigie-db = { path = "crates/vigie-db" }
+vigie-store = { path = "crates/vigie-store" }
+vigie-model = { path = "crates/vigie-model" }
+vigie-channels = { path = "crates/vigie-channels" }
+vigie-scout = { path = "crates/vigie-scout" }
+vigie-actions = { path = "crates/vigie-actions" }
+vigie-notify = { path = "crates/vigie-notify" }
+vigie-hooks = { path = "crates/vigie-hooks" }
+vigie-api = { path = "crates/vigie-api" }
+vigie-testkit = { path = "crates/vigie-testkit" }
+vigie-import = { path = "crates/vigie-import" }
+serde = { version = "1", features = ["derive"] }
+# preserve_order: object keys print in insertion order, as JSON.stringify prints them.
+serde_json = { version = "1", features = ["preserve_order"] }
+jiff = "1"
+# Signals and process groups, the terminal's width, safe wrappers: no unsafe in our code.
+rustix = { version = "1", features = ["fs", "process", "termios", "system"] }
+rusqlite = { version = "0.43", features = ["bundled", "backup"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync", "process", "net", "signal", "io-util"] }
+axum = "0.8.9"
+# The API's CORS, per-route body caps and the SPA bundle (`api::router`, `api::static_files`).
+# `ServiceExt::oneshot`: a unit test runs the API's router in-process (vigie-api's tests); already in the lock through axum.
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tower-http = { version = "0.7.1", features = ["cors", "limit", "fs"] }
+# The API's OpenAPI document, generated from the handlers' `#[utoipa::path]` and the types they read and answer.
+utoipa = { version = "6.0.0", features = ["preserve_order", "preserve_path_order"] }
+utoipa-axum = "0.3.0"
+# A session token's own reads (`api::session_reads`): the path's session name, percent-decoded; already in the lock
+# through url.
+percent-encoding = "2"
+# A body that does not fit its type names where (`api::extract`); already in the lock through axum.
+serde_path_to_error = "0.1"
+# A query's pairs, its first value of a key kept, decoded into a route's type (`api::extract`); already in the lock
+# through axum.
+serde_urlencoded = "0.7"
+# The `Stream` trait an SSE body is built from (`Body::from_stream`); already in the lock through axum.
+futures-core = { version = "0.3", default-features = false }
+# `join_all`: the tick asks a workspace's sessions' statuses at once; already in the lock through reqwest.
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+# Newline framing: `AnyDelimiterCodec` under a wrapper that never errors on content.
+tokio-util = { version = "0.7.20", default-features = false, features = ["codec"] }
+# The AMQP 0-9-1 channel (`vigie_hooks::queues::amqp`): a tokio client; `urispec` parses `amqp://` URLs, `tls` serves
+# `amqps://` on rustls.
+amqprs = { version = "2.1.5", default-features = false, features = ["urispec", "tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+url = "2"
+# MCP OAuth (`vigie_channels::mcp_auth`): discovery, client registration, the authorization code with PKCE and refresh. Pinned
+# exactly: the 3.x minors change model types.
+rmcp = { version = "=3.12.0", default-features = false, features = ["client", "auth", "reqwest"] }
+# rmcp's `CredentialStore` trait is declared with it (MCP OAuth's file store implements it); already in the lock
+# through rmcp's `auth` feature.
+async-trait = "0.1"
+regex = "1"
+# `titleKey`: NFKD of a todo title before its marks are dropped (todo/dedupe.rs).
+unicode-normalization = "0.1"
+# Regexes that need lookaround.
+fancy-regex = "0.20"
+tempfile = "3"
+# The self-upgrade's LaunchAgent template check: plists compared as launchd reads them (`upgrade::run`).
+plist = { version = "1.10", default-features = false }
+# A shell parser front end. Exact pin: its 0.x releases break nearly every time.
+brush-parser = "=0.5.0"
+# YAML read and written without default encoding detection.
+# Fuzzy ranking of the model picker and `@file` mentions. Exact pin: its 0.x minors break often.
+frizbee = "=0.13.0"
+# JSON Schema validation of API answers against the OpenAPI document (vigie-api's tests). Pinned: its 0.x minors change
+# the API. No remote `$ref` resolution, no TLS.
+jsonschema = { version = "=0.64.1", default-features = false }
+globset = "0.4"
+walkdir = "2"
+# fake-agent's blob store for persisted images (test doubles only).
+sha2 = "0.11"
+base64 = "0.22"
+# `vigie_core::template`: Jinja under `UndefinedBehavior::Strict`, for every text Vigie writes for an agent.
+minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "debug"] }
+# `vigie_api::verb::cli`: the verb tree as a runtime-built `Command` (builder API), its parsing, help and usage errors.
+clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "string", "wrap_help"] }
+# The cron trigger (`vigie_scout::trigger`): crontab expressions on the Europe/Paris wall clock, through jiff.
+croner = { version = "5.0.1", default-features = false, features = ["std", "jiff"] }
+# Shell quoting: POSIX `sh` words.
+shlex = "2.0.1"
+# JS `Number#toString` (`vigie_core::json::js_number`): Ryū's shortest digits, laid out as ECMAScript prints them.
+ryu-js = "1.0.4"
+# The secrets store and backups: binary age files to one X25519 recipient, as `age-encryption` wrote them.
+age = "0.13"
+# Backups' archive: tar.gz, as node-tar wrote it.
+tar = "0.4"
+flate2 = "1"
+# The random bytes and the HMAC of `vigie_core::digest` and `vigie_hooks::sign`: already built for rustls (reqwest's TLS),
+# with the feature rustls enables, so nothing new compiles.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+# OpenTelemetry: the SDK and its OTLP exporters over HTTP (protobuf or JSON, on
+# reqwest's rustls) and gRPC (tonic, plaintext). No openssl.
+opentelemetry = { version = "0.33", default-features = false, features = ["trace", "metrics", "logs"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "metrics", "logs"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "metrics", "logs", "http-proto", "http-json", "grpc-tonic", "reqwest-blocking-client", "reqwest-rustls"] }
+# Logging (`vigied::logs`): `tracing` events and spans, one subscriber per process whose `fmt`
+# layer writes the stamped line; spans and (with `otel.logs`) log records go to the SDK above through the two bridges.
+tracing = { version = "0.1.44", default-features = false, features = ["std", "attributes"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "registry"] }
+tracing-opentelemetry = { version = "0.34.0", default-features = false }
+opentelemetry-appender-tracing = { version = "0.33.1", default-features = false }
+# The host's measured CPU and memory (`processes::measure`): Mach's `host_processor_info` and `host_statistics64`
+# behind a safe API, as our code denies `unsafe`. Only the `system` part, which also reads processes (argv, working
+# directory) and the host's RAM.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+# The self-upgrade's GitHub token in the Keychain (`upgrade::release`), read without spawning `security`; macOS
+# only, already in the lock through rustls.
+security-framework = { version = "3.7", default-features = false }
+# The gRPC exporter's metadata (`MetadataMap::from_headers`); already built for tonic and reqwest.
+http = "1"
+# Passkeys: WebAuthn registration and authentication, on RustCrypto
+# (no OpenSSL). `danger-allow-state-serialisation`: a ceremony's state waits in its `web_challenges` row between the
+# options and the answer. Exact pin: its 0.x minors change the stored types.
+webauthn-rs = { version = "=0.6.2", default-features = false, features = ["danger-allow-state-serialisation"] }
+# Its option types, already in the lock through it: the registration's options ask for a discoverable passkey, which
+# passkey autofill needs (webauthn-rs's own passkey options discourage one).
+webauthn-rs-proto = { version = "=0.6.2", default-features = false }
+# The passkey tests' software authenticator (dev only): the browser's side of both ceremonies, on the same crypto.
+webauthn-authenticator-rs = { version = "=0.6.2", default-features = false, features = ["softpasskey"] }
+
+[workspace.lints.cargo]
+# The dependency table above may list entries no crate names yet.
+unused_workspace_dependencies = "allow"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Every unwrap and every expect in non-test code is a crash path: name the invariant, or handle the error.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+# Slice indexing must prove bounds in the surrounding code.
+indexing_slicing = "warn"
+
+# Casts that silently truncate or wrap: convert with try_from and handle the failure.
+as_conversions = "warn"
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+
+# Pedantic lints that only fight this codebase's style.
+module_name_repetitions = "allow"
+too_many_lines = "allow"
+struct_field_names = "allow"
+
+# Public-API lints: the lib crates are internal to this workspace and never
+# published, so no external caller exists to break on a new variant, a
+# discarded return value or an undocumented error.
+exhaustive_enums = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"

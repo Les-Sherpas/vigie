@@ -1,0 +1,44 @@
+[package]
+name = "vigie-api"
+description = "vigied's HTTP API: the axum router, its OpenAPI document (utoipa), the token gate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+vigie-core = { workspace = true, features = ["axum"] }
+vigie-db.workspace = true
+vigie-channels.workspace = true
+vigie-model.workspace = true
+vigie-scout.workspace = true
+vigie-actions.workspace = true
+vigie-store.workspace = true
+vigie-hooks.workspace = true
+vigie-import.workspace = true
+vigie-notify.workspace = true
+rusqlite.workspace = true
+axum.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+serde_urlencoded.workspace = true
+futures-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+base64.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+vigie-testkit.workspace = true
+jsonschema.workspace = true
+tower.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

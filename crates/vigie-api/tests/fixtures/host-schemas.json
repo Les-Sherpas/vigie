@@ -1,0 +1,1973 @@
+{
+  "_source": "the schemas Vigie's document shares with the integrator",
+  "schemas": {
+    "EventFields": {
+      "type": "object",
+      "description": "an event's fields as a change names them; null ones stay as they are (update) or unset (create)",
+      "required": [
+        "title",
+        "start",
+        "end",
+        "timezone",
+        "attendees",
+        "location",
+        "description"
+      ],
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "RFC 3339 with its offset"
+        },
+        "end": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timezone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "IANA zone"
+        },
+        "attendees": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "location": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "Followup": {
+      "type": "object",
+      "description": "what the scan proposed the user do about a todo's message: a yes/no answer, one calendar change, a commitment (asked of them, to accept or refuse; or made by them, done at once), or once a commitment's todo is done the reply telling its person so, run only on their click",
+      "required": [
+        "id",
+        "todo_id",
+        "kind",
+        "target",
+        "decision",
+        "calendar",
+        "commitment",
+        "state",
+        "answer",
+        "draft",
+        "comment",
+        "event_id",
+        "current",
+        "scout",
+        "dispatched_ts",
+        "result",
+        "error",
+        "created_ts",
+        "updated_ts"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "todo_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "decision",
+            "calendar",
+            "commitment",
+            "done"
+          ]
+        },
+        "target": {
+          "$ref": "#/components/schemas/FollowupTarget"
+        },
+        "decision": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/FollowupDecision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "calendar": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/FollowupCalendar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commitment": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/FollowupCommitment"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "looking",
+            "ready",
+            "sending",
+            "done",
+            "failed",
+            "dismissed"
+          ]
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "yes",
+            "no",
+            null
+          ]
+        },
+        "draft": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "a commitment refusal's reason, in the user's words, as they last wrote it"
+        },
+        "event_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "current": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "the event an update or a delete acts on, as the integrator's run read it: title, start, end, location, attendees, link",
+          "additionalProperties": {}
+        },
+        "scout": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "who carries the order out: `integrator`"
+        },
+        "dispatched_ts": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "when the order went out"
+        },
+        "result": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "a decision's {sent_id} or {copied}; a calendar change's {event_id, link}",
+          "additionalProperties": {}
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_ts": {
+          "type": "number"
+        },
+        "updated_ts": {
+          "type": "number"
+        }
+      }
+    },
+    "FollowupCalendar": {
+      "type": "object",
+      "required": [
+        "op",
+        "calendar",
+        "event",
+        "match"
+      ],
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        "calendar": {
+          "type": "string",
+          "enum": [
+            "work",
+            "perso"
+          ]
+        },
+        "event": {
+          "$ref": "#/components/schemas/EventFields"
+        },
+        "match": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "the existing event an update or a delete acts on",
+          "required": [
+            "title",
+            "start"
+          ],
+          "properties": {
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "start": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "FollowupCommitment": {
+      "type": "object",
+      "required": [
+        "ask",
+        "deadline",
+        "language",
+        "origin",
+        "to",
+        "due"
+      ],
+      "properties": {
+        "ask": {
+          "type": "string",
+          "description": "what the user takes on, in one line"
+        },
+        "deadline": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the deadline as the message words it, if any"
+        },
+        "language": {
+          "type": "string",
+          "description": "the thread's language, which every answer follows",
+          "enum": [
+            "fr",
+            "en"
+          ]
+        },
+        "origin": {
+          "type": "string",
+          "description": "whom the user's commitment to it came from: asked (the user accepted what the sender asked them to take on) or made (they wrote they would do it); null when they did not commit to it",
+          "enum": [
+            "asked",
+            "made"
+          ]
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "whom the user made it to, as the message names them"
+        },
+        "due": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the deadline resolved: a date (due by its end) or an RFC 3339 time"
+        }
+      }
+    },
+    "FollowupDecision": {
+      "type": "object",
+      "required": [
+        "question",
+        "yes",
+        "no"
+      ],
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "yes": {
+          "type": "string",
+          "description": "what Yes tells the sender"
+        },
+        "no": {
+          "type": "string",
+          "description": "what No tells the sender"
+        }
+      }
+    },
+    "FollowupTarget": {
+      "type": "object",
+      "required": [
+        "channel",
+        "msg_id",
+        "permalink",
+        "sender",
+        "msg_ts",
+        "chat"
+      ],
+      "properties": {
+        "channel": {
+          "type": "string"
+        },
+        "msg_id": {
+          "type": "string"
+        },
+        "permalink": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sender": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "msg_ts": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "PostponeBody": {
+      "type": "object",
+      "required": [
+        "window"
+      ],
+      "properties": {
+        "window": {
+          "$ref": "#/components/schemas/PostponeWindow"
+        }
+      }
+    },
+    "PostponeWindow": {
+      "type": "string",
+      "enum": [
+        "1h",
+        "1d",
+        "1w",
+        "1m",
+        "forever"
+      ]
+    },
+    "Seen": {
+      "type": "object",
+      "required": [
+        "seen"
+      ],
+      "properties": {
+        "seen": {
+          "type": "number"
+        }
+      }
+    },
+    "SeenBody": {
+      "type": "object",
+      "required": [
+        "ids"
+      ],
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "SettingControl": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "k"
+          ],
+          "properties": {
+            "k": {
+              "type": "string",
+              "enum": [
+                "switch"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "values",
+            "k"
+          ],
+          "properties": {
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "k": {
+              "type": "string",
+              "enum": [
+                "enum"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "options",
+            "k"
+          ],
+          "properties": {
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "value",
+                  "label"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "k": {
+              "type": "string",
+              "enum": [
+                "submenu"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "k"
+          ],
+          "properties": {
+            "secret": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            },
+            "mono": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            },
+            "k": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "min",
+            "k"
+          ],
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "k": {
+              "type": "string",
+              "enum": [
+                "number"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "k"
+          ],
+          "properties": {
+            "off": {
+              "type": "string"
+            },
+            "enforce": {
+              "type": "string",
+              "enum": [
+                "tool"
+              ]
+            },
+            "k": {
+              "type": "string",
+              "enum": [
+                "model"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "label",
+            "k"
+          ],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "k": {
+              "type": "string",
+              "enum": [
+                "action"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "k"
+          ],
+          "properties": {
+            "k": {
+              "type": "string",
+              "enum": [
+                "secret"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "source",
+            "k"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "enum": [
+                "whatsapp",
+                "imessage",
+                "slack"
+              ]
+            },
+            "k": {
+              "type": "string",
+              "enum": [
+                "allowlist"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "k"
+          ],
+          "properties": {
+            "k": {
+              "type": "string",
+              "enum": [
+                "prompt"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SettingRemoved": {
+      "type": "object",
+      "required": [
+        "removed"
+      ],
+      "properties": {
+        "removed": {
+          "type": "string"
+        }
+      }
+    },
+    "SettingRow": {
+      "type": "object",
+      "required": [
+        "id",
+        "section",
+        "label",
+        "value",
+        "source",
+        "applies",
+        "note",
+        "control",
+        "tab",
+        "changed",
+        "visible"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "section": {
+          "type": "string",
+          "enum": [
+            "Models",
+            "Roles",
+            "Schedules",
+            "Scout",
+            "Capacity",
+            "Merge",
+            "Backup",
+            "Secrets",
+            "MCP logins",
+            "Telemetry",
+            "Vocabulary",
+            "Janitor",
+            "Upgrade",
+            "Panel",
+            "Prompts"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "applies": {
+          "type": "string",
+          "enum": [
+            "live",
+            "restart"
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "set": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "direct": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
+        "draft": {
+          "type": "string"
+        },
+        "warning": {
+          "type": "string"
+        },
+        "control": {
+          "$ref": "#/components/schemas/SettingControl"
+        },
+        "default": {
+          "type": "string"
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "when": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "id",
+                "is"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "is": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "id",
+                "isNot"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "isNot": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "env": {
+          "type": "object",
+          "required": [
+            "name",
+            "mode"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "fallback"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "toggle": {
+          "type": "object",
+          "required": [
+            "enabled",
+            "on",
+            "off"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "on": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "off": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "secret": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
+        "sealed": {
+          "type": "object",
+          "required": [
+            "scope",
+            "stored",
+            "hint",
+            "setTs",
+            "rotatedTs",
+            "rotatedBy",
+            "lastReadTs",
+            "usedBy",
+            "scopeWide",
+            "refs"
+          ],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "enum": [
+                "perso",
+                "work"
+              ]
+            },
+            "stored": {
+              "type": "boolean"
+            },
+            "hint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "setTs": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "rotatedTs": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "rotatedBy": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "lastReadTs": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "usedBy": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "consumer",
+                  "via",
+                  "applies",
+                  "note",
+                  "active"
+                ],
+                "properties": {
+                  "consumer": {
+                    "type": "string"
+                  },
+                  "via": {
+                    "type": "string",
+                    "enum": [
+                      "header",
+                      "env",
+                      "oauth"
+                    ]
+                  },
+                  "applies": {
+                    "type": "string",
+                    "enum": [
+                      "live",
+                      "restart"
+                    ]
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "active": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "scopeWide": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "refs": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "key": {
+          "type": "object",
+          "required": [
+            "path",
+            "recipient",
+            "state",
+            "add"
+          ],
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "recipient": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "missing",
+                "mismatch"
+              ]
+            },
+            "add": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "stdinSet": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tab": {
+          "type": "string",
+          "enum": [
+            "sessions",
+            "automation",
+            "merge",
+            "cloud",
+            "panel",
+            "prompts"
+          ]
+        },
+        "changed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "prompt": {
+          "type": "object",
+          "description": "A default system prompt's row: what the editor needs besides `value` (the text that runs) and `default` (the shipped text)",
+          "required": [
+            "overridden",
+            "defaultChanged",
+            "kind",
+            "placeholders",
+            "words",
+            "required",
+            "setTs"
+          ],
+          "properties": {
+            "overridden": {
+              "type": "boolean"
+            },
+            "defaultChanged": {
+              "type": "boolean",
+              "description": "An override written against an older default than this release ships"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "text",
+                "template"
+              ]
+            },
+            "placeholders": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "what"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "what": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "words": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "setTs": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "channel": {
+          "type": "string",
+          "description": "The message channel the row stands for (a scout's row): the web app draws its icon beside it"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SourceIcon": {
+      "type": "object",
+      "description": "A source's uploaded icon: where to fetch it, its content hash in the URL",
+      "required": [
+        "source",
+        "url"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "slack",
+            "gmail-work",
+            "gmail-perso",
+            "whatsapp",
+            "imessage"
+          ]
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SourceIconReset": {
+      "type": "object",
+      "required": [
+        "source",
+        "url"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "slack",
+            "gmail-work",
+            "gmail-perso",
+            "whatsapp",
+            "imessage"
+          ]
+        },
+        "url": {
+          "type": "null"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SourceIcons": {
+      "type": "object",
+      "required": [
+        "icons"
+      ],
+      "properties": {
+        "icons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SourceIcon"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Todo": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "text",
+        "source",
+        "sources",
+        "subjects",
+        "state",
+        "level",
+        "postponed_until",
+        "note",
+        "recorded_by",
+        "created_ts",
+        "state_ts",
+        "seen_ts",
+        "channel",
+        "cited_ts",
+        "band",
+        "unseen",
+        "commitment",
+        "due_ts"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "channel",
+              "msg_id",
+              "permalink",
+              "sender",
+              "msg_ts",
+              "chat"
+            ],
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "msg_id": {
+                "type": "string"
+              },
+              "permalink": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sender": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "msg_ts": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "chat": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "new",
+            "postponed",
+            "in_progress",
+            "done",
+            "stale",
+            "ask",
+            "error",
+            "cancelled",
+            "noise"
+          ]
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "NONE"
+          ]
+        },
+        "postponed_until": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "recorded_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_ts": {
+          "type": "number"
+        },
+        "state_ts": {
+          "type": "number"
+        },
+        "seen_ts": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "channel": {
+          "type": "string",
+          "description": "the channel it came from: its first cited message's, a scan finding's cited channel, else its source"
+        },
+        "cited_ts": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "when the message it rests on was sent (the earliest), as its citation or its message id says; null when unknown"
+        },
+        "band": {
+          "type": "string",
+          "enum": [
+            "needs",
+            "hand",
+            "later",
+            "closed"
+          ]
+        },
+        "unseen": {
+          "type": "boolean"
+        },
+        "commitment": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "whom the user's commitment to it came from: asked (the user accepted what the sender asked them to take on) or made (they wrote they would do it); null when they did not commit to it",
+          "enum": [
+            "asked",
+            "made",
+            null
+          ]
+        },
+        "due_ts": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "when the commitment is due, stated or implied by its message; null without one"
+        }
+      }
+    },
+    "TodoCounts": {
+      "type": "object",
+      "required": [
+        "band",
+        "age",
+        "source",
+        "level",
+        "state",
+        "commitment"
+      ],
+      "properties": {
+        "band": {
+          "$ref": "#/components/schemas/TodoTally"
+        },
+        "age": {
+          "$ref": "#/components/schemas/TodoTally"
+        },
+        "source": {
+          "$ref": "#/components/schemas/TodoTally"
+        },
+        "level": {
+          "$ref": "#/components/schemas/TodoTally"
+        },
+        "state": {
+          "$ref": "#/components/schemas/TodoTally"
+        },
+        "commitment": {
+          "$ref": "#/components/schemas/TodoTally"
+        }
+      }
+    },
+    "TodoLevelBody": {
+      "type": "object",
+      "required": [
+        "level"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "NONE"
+          ]
+        }
+      }
+    },
+    "TodoListed": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "text",
+        "source",
+        "sources",
+        "subjects",
+        "state",
+        "level",
+        "postponed_until",
+        "note",
+        "recorded_by",
+        "created_ts",
+        "state_ts",
+        "seen_ts",
+        "channel",
+        "cited_ts",
+        "band",
+        "unseen",
+        "followups",
+        "commitment",
+        "due_ts"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "channel",
+              "msg_id",
+              "permalink",
+              "sender",
+              "msg_ts",
+              "chat"
+            ],
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "msg_id": {
+                "type": "string"
+              },
+              "permalink": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sender": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "msg_ts": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "chat": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "new",
+            "postponed",
+            "in_progress",
+            "done",
+            "stale",
+            "ask",
+            "error",
+            "cancelled",
+            "noise"
+          ]
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "NONE"
+          ]
+        },
+        "postponed_until": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "recorded_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_ts": {
+          "type": "number"
+        },
+        "state_ts": {
+          "type": "number"
+        },
+        "seen_ts": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "channel": {
+          "type": "string",
+          "description": "the channel it came from: its first cited message's, a scan finding's cited channel, else its source"
+        },
+        "cited_ts": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "when the message it rests on was sent (the earliest), as its citation or its message id says; null when unknown"
+        },
+        "band": {
+          "type": "string",
+          "enum": [
+            "needs",
+            "hand",
+            "later",
+            "closed"
+          ]
+        },
+        "unseen": {
+          "type": "boolean"
+        },
+        "followups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Followup"
+          }
+        },
+        "commitment": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "whom the user's commitment to it came from: asked (the user accepted what the sender asked them to take on) or made (they wrote they would do it); null when they did not commit to it",
+          "enum": [
+            "asked",
+            "made",
+            null
+          ]
+        },
+        "due_ts": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "when the commitment is due, stated or implied by its message; null without one"
+        }
+      }
+    },
+    "TodoMatches": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/TodoMatchesItem"
+      }
+    },
+    "TodoMatchesItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "state",
+        "postponed_until",
+        "level"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "postponed_until": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "NONE"
+          ]
+        }
+      }
+    },
+    "TodoStateBody": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "done",
+            "stale",
+            "cancelled",
+            "noise",
+            "in_progress",
+            "ask",
+            "error",
+            "new"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "TodoSummary": {
+      "type": "object",
+      "required": [
+        "bands",
+        "unseen_needs"
+      ],
+      "properties": {
+        "bands": {
+          "$ref": "#/components/schemas/TodoTally"
+        },
+        "unseen_needs": {
+          "type": "integer"
+        }
+      }
+    },
+    "TodoTally": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      }
+    },
+    "Todos": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/TodoListed"
+      }
+    },
+    "TodosPage": {
+      "type": "object",
+      "required": [
+        "items",
+        "total",
+        "counts",
+        "summary",
+        "next_cursor"
+      ],
+      "properties": {
+        "items": {
+          "$ref": "#/components/schemas/Todos"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "counts": {
+          "$ref": "#/components/schemas/TodoCounts"
+        },
+        "summary": {
+          "$ref": "#/components/schemas/TodoSummary"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What `cursor` takes to read the next page; null on the last page"
+        }
+      }
+    },
+    "ValueBody": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+    "FollowupAnswerBody": {
+      "type": "object",
+      "required": [
+        "answer"
+      ],
+      "properties": {
+        "answer": {
+          "type": "string",
+          "description": "a decision's yes or no; a commitment's no (its refusal), or done once its todo is: the reply telling its person so",
+          "enum": [
+            "yes",
+            "no",
+            "done"
+          ]
+        },
+        "comment": {
+          "type": "string",
+          "description": "a commitment refusal (answer no): why, in the user's words",
+          "maxLength": 1000
+        }
+      }
+    },
+    "FollowupSendBody": {
+      "type": "object",
+      "required": [
+        "answer",
+        "body"
+      ],
+      "properties": {
+        "answer": {
+          "type": "string",
+          "enum": [
+            "yes",
+            "no"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 10000,
+          "minLength": 1
+        }
+      }
+    },
+    "FollowupApplyBody": {
+      "type": "object",
+      "properties": {
+        "notify": {
+          "type": "boolean",
+          "description": "send the guests Google's update"
+        }
+      }
+    },
+    "FollowupDraft": {
+      "type": "object",
+      "required": [
+        "followup",
+        "target"
+      ],
+      "properties": {
+        "followup": {
+          "$ref": "#/components/schemas/Followup"
+        },
+        "target": {
+          "type": "object",
+          "required": [
+            "channel",
+            "msg_id",
+            "recipient"
+          ],
+          "properties": {
+            "channel": {
+              "type": "string"
+            },
+            "msg_id": {
+              "type": "string"
+            },
+            "recipient": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "FollowupAnswered": {
+      "type": "object",
+      "required": [
+        "followup",
+        "todo_state"
+      ],
+      "properties": {
+        "followup": {
+          "$ref": "#/components/schemas/Followup"
+        },
+        "todo_state": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string",
+          "description": "when the answer was copied, not sent: the body for the clipboard"
+        },
+        "reason": {
+          "type": "string",
+          "description": "why it was copied"
+        }
+      }
+    },
+    "Investigating": {
+      "type": "object",
+      "required": [
+        "todo",
+        "slug"
+      ],
+      "properties": {
+        "todo": {
+          "type": "object",
+          "required": [
+            "id",
+            "title",
+            "text",
+            "source",
+            "sources",
+            "subjects",
+            "state",
+            "level",
+            "postponed_until",
+            "note",
+            "recorded_by",
+            "created_ts",
+            "state_ts",
+            "seen_ts"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "channel",
+                  "msg_id",
+                  "permalink",
+                  "sender",
+                  "msg_ts",
+                  "chat"
+                ],
+                "properties": {
+                  "channel": {
+                    "type": "string"
+                  },
+                  "msg_id": {
+                    "type": "string"
+                  },
+                  "permalink": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "sender": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "msg_ts": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "chat": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "new",
+                "postponed",
+                "in_progress",
+                "done",
+                "stale",
+                "ask",
+                "error",
+                "cancelled",
+                "noise"
+              ]
+            },
+            "level": {
+              "type": "string",
+              "enum": [
+                "CRITICAL",
+                "HIGH",
+                "MEDIUM",
+                "LOW",
+                "NONE"
+              ]
+            },
+            "postponed_until": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "note": {
+              "type": "string"
+            },
+            "recorded_by": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "created_ts": {
+              "type": "number"
+            },
+            "state_ts": {
+              "type": "number"
+            },
+            "seen_ts": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "slug": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

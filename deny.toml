@@ -1,0 +1,43 @@
+# `cargo deny check`: one of Vigie's gates (spec §10.4), locally (`just deny`) and in CI.
+
+[graph]
+all-features = true
+
+[advisories]
+# RustSec advisories: a vulnerable, unsound or yanked crate fails the gate; an unmaintained one fails when a workspace
+# crate names it directly.
+yanked = "deny"
+unmaintained = "workspace"
+
+[licenses]
+confidence-threshold = 0.9
+# The list covers what the workspace's dependency table carries.
+unused-allowed-license = "allow"
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "OpenSSL",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# The workspace's own crates are never published.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# The workspace's crates name each other by path.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

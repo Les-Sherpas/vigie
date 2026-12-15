@@ -1,0 +1,130 @@
+# Vigie's gates (spec §10.4) on every pull request, every push to main and on demand: cargo fmt --check, clippy
+# -D warnings, the unit suite under cargo llvm-cov (`just coverage`: under 85% product-code line coverage fails),
+# cargo deny check, and the OpenAPI document and verbs list the routes generate (`just openapi`, `just verbs`).
+#
+# Each gate is its own job, so one run reports every failure. No job holds a secret or writes anything: the workflow
+# token reads the repository only, so a fork's pull request runs the same gates. Every action is pinned to the commit
+# its comment names; the tools scripts/ci/install-tools.sh downloads are sha256-checked.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A pull request's new push cancels its previous run; main always finishes.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+
+  clippy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: clippy-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: clippy-
+      - name: cargo clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The instrumented test binaries with full debuginfo fill the runner's disk (11 GB of target, then ld dies with
+    # SIGBUS); coverage reads the instrumentation's own mapping, not debuginfo.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: |
+          rustup toolchain install && rustup show active-toolchain
+          scripts/ci/install-tools.sh "$HOME/.local/bin" just cargo-llvm-cov
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: coverage-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: coverage-
+      - name: just coverage
+        run: just coverage
+
+  deny:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: tools
+        run: |
+          scripts/ci/install-tools.sh "$HOME/.local/bin" cargo-deny
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - name: cargo deny check
+        run: cargo deny check
+
+  openapi-and-verbs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: |
+          rustup toolchain install && rustup show active-toolchain
+          scripts/ci/install-tools.sh "$HOME/.local/bin" just
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: openapi-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: openapi-
+      - name: just openapi, just verbs
+        run: |
+          set -euo pipefail
+          just openapi
+          test -s target/openapi.json
+          just verbs
+          test -s target/verbs.json

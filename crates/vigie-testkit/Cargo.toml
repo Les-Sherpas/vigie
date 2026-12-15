@@ -1,0 +1,25 @@
+[package]
+name = "vigie-testkit"
+description = "The in-process fakes and seeds Vigie's unit tests share"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+vigie-core = { workspace = true, features = ["rt", "sqlite"] }
+vigie-db.workspace = true
+vigie-store.workspace = true
+vigie-channels.workspace = true
+vigie-hooks.workspace = true
+age.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

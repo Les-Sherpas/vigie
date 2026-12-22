@@ -318,25 +318,72 @@ mod tests {
     use serde_json::json;
     use tokio::io::sink;
 
-    #[tokio::test]
-    async fn stdio_round_trip_preserves_the_request_and_unwraps_only_the_envelope() {
-        let input = br#"{"ready":true,"version":"19.8.6"}
-{"id":1,"status":200,"body":{"output_text":"answer"}}
-"#;
+    use crate::conversation::{Turn, responses_request, responses_turn};
+
+    async fn stdio_turn(body: &Value, response: &Value) -> (Value, Value) {
+        let input = format!(
+            "{{\"ready\":true,\"version\":\"19.8.6-spare.4\"}}\n{}\n",
+            json!({"id": 1, "status": 200, "body": response})
+        );
         let mut written = Vec::new();
-        let body = json!({"model": "openai-codex/gpt-6.1-terra:xhigh", "input": "One\nTwo"});
-        let (status, reply) = exchange(input.as_slice(), &mut written, &body)
+        let (status, reply) = exchange(input.as_bytes(), &mut written, body)
             .await
             .unwrap();
         assert_eq!(status, 200);
-        assert_eq!(reply, json!({"output_text": "answer"}));
-        let request: Value = serde_json::from_slice(&written).unwrap();
+        assert!(written.ends_with(b"\n"));
+        assert_eq!(written.split_inclusive(|byte| *byte == b'\n').count(), 1);
+        (serde_json::from_slice(&written).unwrap(), reply)
+    }
+
+    #[tokio::test]
+    async fn fresh_stdio_turns_preserve_the_exact_selector_and_opaque_calendar_replay() {
+        const SELECTOR: &str = "openai-codex/gpt-6.1-terra:xhigh";
+        let user = json!({"role": "user", "content": "Look up the meeting."});
+        let reasoning = json!({
+            "type": "reasoning", "id": "rs_fixture", "summary": [], "encrypted_content": "opaque-fixture+/=",
+        });
+        let call = json!({
+            "type": "function_call", "id": "fc_fixture", "call_id": "call_fixture",
+            "name": "get_events", "arguments": "{}", "status": "completed",
+        });
+        let tools = [
+            json!({"name": "get_events", "input_schema": {"type": "object"}}),
+            json!({"name": "manage_event", "input_schema": {"type": "object"}}),
+        ];
+        let result = "Meeting at 10:00";
+        let mut history = vec![user.clone()];
+        let body = responses_request(SELECTOR, 8000, &history, &tools);
+        let (request, answer) = stdio_turn(
+            &body,
+            &json!({"status": "completed", "output": [reasoning, call]}),
+        )
+        .await;
         assert_eq!(
             request,
             json!({"id": 1, "path": "/v1/responses", "body": body})
         );
-        assert!(written.ends_with(b"\n"));
-        assert_eq!(written.split_inclusive(|byte| *byte == b'\n').count(), 1);
+        assert_eq!(request.pointer("/body/model"), Some(&json!(SELECTOR)));
+        let Turn::Tools(turn) = responses_turn(answer, 8000).unwrap() else {
+            unreachable!("the gateway supplied a completed tool call");
+        };
+        turn.resume(&mut history, vec![Ok(result.to_owned())]);
+
+        let body = responses_request(SELECTOR, 8000, &history, &tools);
+        let report = r#"{"status":"done","event_id":"fixture"}"#;
+        let (request, answer) = stdio_turn(&body, &json!({
+            "status": "completed",
+            "output": [{"type": "message", "content": [{"type": "output_text", "text": report}]}],
+        })).await;
+        assert_eq!(request.pointer("/body/model"), Some(&json!(SELECTOR)));
+        assert_eq!(
+            request.pointer("/body/input"),
+            Some(&json!([
+                user, reasoning, call, {"type": "function_call_output", "call_id": "call_fixture", "output": result},
+            ]))
+        );
+        assert!(
+            matches!(responses_turn(answer, 8000).unwrap(), Turn::Text(text) if text == report)
+        );
     }
 
     #[tokio::test]

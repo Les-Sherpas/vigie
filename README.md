@@ -80,7 +80,8 @@ for example `openai-codex/gpt-6.1-terra:xhigh` when that model and effort are av
 `mimic/` models keep using `mimic.url` and the existing Mimic key. Other models require either a private
 `VIGIE_OMP_SOCKET` or `omp auth-gateway stdio --exact-model` on the daemon's `PATH`, with the provider configured and
 authenticated in that daemon account's OMP profile (for example via OMP's `/login` for Codex). No provider token belongs
-in Vigie. See the [gateway contract](docs/integration.md#omp-model-gateway) for paired deployments.
+in Vigie. See the [gateway contract](docs/integration.md#omp-model-gateway) for paired deployments and the required
+OMP build for Codex calendar orders.
 
 ## On a Mac, then on a server
 

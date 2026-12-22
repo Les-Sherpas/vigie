@@ -38,8 +38,13 @@ Return a Responses JSON object or a non-2xx error with `{"error":{"message":"…
 OMP ref, including its effort, without model fallback. No OMP credential files need to be mounted into Vigie.
 
 Without that socket setting, non-Mimic calls require `omp auth-gateway stdio --exact-model` with Responses support
-(verified with OMP `19.8.6-spare.3`) and a working OMP provider configuration under the daemon's user. A socket
-failure never falls back to stdio or Mimic.
+and a working provider configuration under the daemon's OMP profile. A socket failure never falls back to stdio
+or Mimic.
+
+For Codex calendar orders, use the Les Sherpas [OMP `19.8.6-spare.4` release](https://github.com/Les-Sherpas/homebrew-tap/releases/tag/omp-v19.8.6-spare.4)
+or a build containing its [Responses replay fix](https://github.com/Les-Sherpas/oh-my-pi/pull/37), on either transport.
+Earlier builds drop Codex reasoning items on the next tool turn. All turns of an order must use the same OMP profile
+and its writable, persistent cache, even when each turn starts a new gateway process.
 
 ## Reading to-dos
 

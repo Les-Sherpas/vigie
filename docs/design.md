@@ -417,7 +417,7 @@ Paths are under `/v1`. Shapes are in `openapi.json`; the integrator's rules are 
 | `GET /ids/{id}` | what an id names: `[{kind: todo, id, old_id, title}]` (§5) |
 | `POST /verb`, `GET /verbs` | run a CLI leaf `{argv, stdin?}` → `{code, stdout, stderr}`; the leaf catalogue |
 | `POST /events` | events into Vigie (§3.4) |
-| `GET /health` | no token: `{ok, version, now, db, scheduler, outbox: {pending, stuck, oldest_ts}, mimic, imported}` |
+| `GET /health` | no token: `{ok, version, now, db, scheduler, outbox: {pending, stuck, oldest_ts}, mimic, imported, omp_model_selectors?}` |
 | `GET /outbox`, `POST /outbox/{id}/retry` | the undelivered events (`all=1`: the delivered too); put one back in line |
 | `POST /backup` | a sealed backup now; the owner's alone |
 | `POST /import` | import a host's snapshot bundle (§6); caller `user` or `service` |

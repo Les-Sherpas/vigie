@@ -26,6 +26,9 @@ Settings `scout.model`, `replies.model` and `models.default` take exact catalog 
 `openai-codex/gpt-6.1-terra:xhigh`. Catalog and credential availability is checked when the model runs, not when
 saving the setting. The `mimic/` provider and `mimic/auto` default still use the existing Mimic URL and key.
 
+`GET /v1/health` returns `omp_model_selectors: true` when the running Vigie supports these refs. If the field is
+absent or false, offer only Mimic refs. This capability does not check whether OMP is reachable or authenticated.
+
 For a paired deployment, set `VIGIE_OMP_SOCKET` to the absolute path of a private inference gateway Unix socket,
 accessible to Vigie but not to unrelated clients. Vigie sends `POST /v1/responses`: a non-streaming JSON request
 with `model` (unchanged ref), `input`, `max_output_tokens`, and, for calendar only, `tools` and
@@ -68,7 +71,7 @@ all"), `GET /v1/todos/generation` (a counter bumped by every to-do write: poll i
 
 ## Operations
 
-- `GET /v1/health` (no token): `{ok, version, now, db, scheduler, outbox: {pending, stuck, oldest_ts}, mimic, imported}`.
+- `GET /v1/health` (no token): `{ok, version, now, db, scheduler, outbox: {pending, stuck, oldest_ts}, mimic, imported, omp_model_selectors?}`.
 - `GET /v1/outbox` (`all=1` adds the delivered events), `POST /v1/outbox/{id}/retry`: the undelivered and failed
   events, and one put back in line.
 - `POST /v1/backup`: a sealed backup now (caller `user`).

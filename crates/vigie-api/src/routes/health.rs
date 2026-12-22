@@ -28,6 +28,9 @@ pub struct Health {
     pub ok: bool,
     /// The running `vigied`'s version.
     pub version: String,
+    /// This build supports exact OMP model refs. Older builds omit this field. It does not probe gateway readiness.
+    #[schema(required = false)]
+    pub omp_model_selectors: bool,
     /// Its clock, epoch seconds: what a clock-skew check compares.
     pub now: f64,
     /// `ok` when the db answers.
@@ -127,6 +130,7 @@ async fn health(State(deps): State<Shared>) -> Response {
             let health = Health {
                 ok: true,
                 version: env!("CARGO_PKG_VERSION").to_owned(),
+                omp_model_selectors: true,
                 now: deps.clock.now(),
                 db: "ok".to_owned(),
                 mimic,

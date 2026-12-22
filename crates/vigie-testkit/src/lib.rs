@@ -5,6 +5,7 @@ pub mod channels;
 pub mod db;
 pub mod fake_mcp;
 pub mod mimic;
+pub mod omp;
 pub mod seeds;
 pub mod slack;
 pub mod webhook;

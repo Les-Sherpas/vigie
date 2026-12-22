@@ -12,7 +12,7 @@ use vigie_channels::channels::config::config;
 use vigie_channels::exec::Exec;
 use vigie_channels::mcp::{HttpMcpOpener, McpFuture, McpOpener, McpSession};
 use vigie_core::{Env, Error};
-use vigie_model::MimicClient;
+use vigie_model::ModelClient;
 
 use super::chat::ChatDeps;
 use super::replies::{DecideDeps, DraftDeps};
@@ -58,9 +58,12 @@ fn live_mcp(env: &Env, exec: Arc<dyn Exec>) -> Arc<dyn McpOpener> {
     })
 }
 
-/// The live clients: MCP through the config's servers, the drafting model through Mimic.
-/// Nothing is opened until a channel needs it.
-pub fn live_deps(env: &Env, exec: Arc<dyn Exec>, mimic: MimicClient) -> Result<LiveDeps, Error> {
+/// The model client and MCP clients for the configured servers. Each server opens only when needed.
+pub fn live_deps(
+    env: &Env,
+    exec: Arc<dyn Exec>,
+    model_client: ModelClient,
+) -> Result<LiveDeps, Error> {
     let mcp = live_mcp(env, exec);
     let fetch = FetchDeps {
         mcp: Arc::clone(&mcp),
@@ -71,7 +74,7 @@ pub fn live_deps(env: &Env, exec: Arc<dyn Exec>, mimic: MimicClient) -> Result<L
     };
     Ok(LiveDeps {
         draft: DraftDeps {
-            mimic,
+            model_client,
             fetch: fetch.clone(),
             chats: chats.clone(),
         },

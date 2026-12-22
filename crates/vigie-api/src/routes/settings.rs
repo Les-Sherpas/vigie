@@ -56,7 +56,7 @@ async fn settings_read(
         (status = 400, description = "The body does not fit, or the Vigie-Caller header is missing or wrong", body = crate::Problem),
         (status = 401, description = "Missing or wrong bearer token", body = crate::Problem),
         (status = 404, description = "Not a Vigie setting", body = crate::Problem),
-        (status = 409, description = "Refused, in the CLI's own words (a model that is not a mimic/ one, a number below its floor)", body = crate::Problem),
+        (status = 409, description = "Refused, in the CLI's own words (a malformed model ref, a number below its floor)", body = crate::Problem),
         (status = 413, description = "The body is larger than its cap (64 KiB; a prompt row's, 512 KiB)", body = crate::Problem)
     )
 )]

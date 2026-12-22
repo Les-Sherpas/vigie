@@ -10,7 +10,7 @@ is the person whose inbox it is (caller `user`).
 
 ## 0. Summary
 
-- Scouts read Slack, Gmail, WhatsApp and iMessage, judge messages through Mimic (a model gateway) and record each
+- Scouts read Slack, Gmail, WhatsApp and iMessage, judge messages through Mimic or OMP and record each
   finding as a to-do at once, with no review step, in one SQLite database (to-dos and follow-ups). A message the judge
   cannot settle is a to-do too, its doubt in the text. A finding whose date (its `due`, a commitment's, a calendar
   event's start) passed before the scan is LOW at most, whatever the judge rated it. A source's first scan reads from
@@ -34,7 +34,7 @@ A Cargo workspace, edition 2024. Lints: clippy pedantic plus `unwrap_used`, `exp
 | `vigie-core` | `Clock`, `Env`, `Error` (the `Refused/NotFound/Unavailable/Internal` kinds and their HTTP mapping), `vigie.json`, state and config dirs, ids, levels, citations, JSON helpers, `template::render` |
 | `vigie-db` | `Db`, `schema.sql` and the migrations, `next_id` over one sequence |
 | `vigie-store` | to-dos, journal and undo, sources, ticket links, FTS search, bands and facets, cursors, scan findings, dedupe, commitments, follow-up rows, prompts, outbox writes |
-| `vigie-model` | Mimic client: Messages calls, JSON replies, the calendar tool loop (§1.7, §1.8) |
+| `vigie-model` | Mimic Messages and OMP Responses, JSON replies, the calendar tool loop (§1.7, §1.8) |
 | `vigie-channels` | MCP client and OAuth logins, Slack/Gmail/WhatsApp/iMessage over MCP, channel config, time parsing, secrets |
 | `vigie-scout` | probe, fetch, judge, record findings, tracker, prefilter, icons, pauses, scheduler |
 | `vigie-actions` | follow-up runs, replies, calendar orders |
@@ -167,36 +167,35 @@ use; `prompt.<id>` for the three prompts. Rows keep their `set` argv (`config se
 - `POST /v1/schedules/{name}/run` fires one now; `enable` and `disable` set `enabled`. `POST /v1/backup` takes a
   backup now.
 
-### 1.7 Model access through Mimic
+### 1.7 Model access
 
-Every model call goes to Mimic over HTTP.
-
-- **Endpoint:** `POST {mimic.url}/v1/messages`, headers `authorization: Bearer <mimic-key>`,
-  `anthropic-version: 2023-06-01`, `content-type: application/json`. `mimic.url` comes from `vigie.json`, default
-  `http://localhost:8787`; the key from `state/mimic-key`.
-- **Model refs:** settings hold `mimic/<model>[:effort]` (`mimic/auto`, `mimic/claude-sonnet-5-5:low`). `Target`
-  strips `mimic/` and maps `:low|medium|high|xhigh|max` to `output_config.effort`. Any other provider is refused
-  when the setting is written.
+- **Model refs:** settings hold `provider/model[:effort]`. A setting write checks syntax, not the current provider
+  catalog or authentication.
+- **Mimic:** `POST {mimic.url}/v1/messages` with `authorization: Bearer <mimic-key>`,
+  `anthropic-version: 2023-06-01` and JSON content type. `mimic.url` defaults to `http://localhost:8787`; the key is
+  `state/mimic-key`. The wire strips `mimic/` and maps `:low|medium|high|xhigh|max` to `output_config.effort`.
+- **OMP:** `POST /v1/responses` through the private Unix socket or exact-model stdio. The complete model ref is sent
+  unchanged. OMP resolves the exact catalog entry, supported effort and provider authentication, without another model
+  as fallback. See [the gateway contract](integration.md#omp-model-gateway).
 - **Which model:**
 
   | Call | Model |
   |---|---|
-  | scan judge, calendar order | `scout.model`, else `models.default` |
+  | scan judge, calendar order | `scout.model`, else `models.default`, else `mimic/auto` |
   | decision draft, refusal draft, done note, commitment acknowledgement, reply draft | `replies.model`, else `models.default`, else `mimic/auto` |
 
-- **Request:** `{model, max_tokens, messages: [{role: "user", content: <rendered prompt>}], output_config?}`.
-  `max_tokens`: judge 32 000, drafts 8 000, acknowledgement 2 000, calendar turn 8 000.
-- **JSON replies:** the answer is the concatenation of the `text` blocks of `content[]`, parsed by `json_reply` (one
-  code fence allowed, else the closing JSON value). A reply that does not parse is a model failure; the judge makes
-  `JUDGE_RUNS` = 2 attempts. `stop_reason` `max_tokens` or `refusal` is a model failure
-  naming it.
-- **Retries** (inside one call, within its deadline): a transport error, 429, 500, 502, 503 or 529 is retried after
+- **Output budget:** judge 32 000, drafts 8 000, acknowledgement 2 000, calendar turn 8 000. Messages uses `max_tokens`;
+  Responses uses `max_output_tokens`.
+- **JSON replies:** text blocks from either backend are joined and parsed by `json_reply` (one code fence allowed,
+  else the closing JSON value). Bad JSON fails the call; the judge makes `JUDGE_RUNS` = 2 attempts. Refusals and
+  output-limit stops fail before parsing.
+- **Mimic retries** (inside one call, within its deadline): a transport error, 429, 500, 502, 503 or 529 is retried after
   2 s, then 8 s (3 attempts in all), honouring `retry-after` when the deadline allows. Any other 4xx fails at once.
 - **Deadlines** (one per call, retries included): judge 300 s; drafts and acknowledgement 180 s; a
   calendar order (whole loop) 300 s. Connect timeout 5 s.
-- **Health:** `GET /v1/health` probes `GET {mimic.url}/v1/models` with the key, cached 60 s.
-- **Errors** reach the user where the failing call reports: `Mimic unreachable at <url>: …`,
-  `<status> <type>: <message>`, `Mimic is not set up`. In a scan report, a follow-up's `error`, a 409 or a 503.
+- **Health:** the `mimic` field in `GET /v1/health` probes the direct Mimic service, cached 60 s. It does not report OMP
+  connectivity or credential status.
+- **Errors** name the selected backend's failure in the scan report, follow-up's error, or API response.
 
 - **The voice** of every reply, decision, refusal, done-note and acknowledgement draft is the user's voice setting in
   Overlord (Settings → Prompts → Voice), which Overlord sends as the string `voice` in the body of each draft request:
@@ -211,13 +210,14 @@ Every model call goes to Mimic over HTTP.
 2. `run_order` opens an MCP session to the follow-up's server (`google-workspace` for calendar `work`,
    `google-perso` for `perso`), reads `tools/list` and keeps only `get_events` and `manage_event`. A server missing
    either fails the order: `<server> offers no <tool>`.
-3. Messages request: the rendered `calendar-order` prompt (it restricts tools, `calendar_id`, `send_updates` and the
-   marker); `tools` = the two tools, each `input_schema` the MCP `inputSchema`; `tool_choice: auto`.
+3. The selected model receives the `calendar-order` prompt (it restricts tools, `calendar_id`, `send_updates` and the
+   marker); the two functions use the MCP `inputSchema`, with automatic tool choice.
 4. Loop, at most 12 model turns, inside the 300 s deadline:
-   - `stop_reason` `tool_use`: each `tool_use` block runs as MCP `tools/call`; a tool outside the two is answered
-     `is_error: true`, "tool not allowed"; each result goes back as a `tool_result`, clipped to 20 000 characters;
-   - `stop_reason` `end_turn`: the text answer goes to `parse_report`, whose result `record_result` writes (ready
-     with `current`, or done with `event_id` and link, or failed);
+   - `tool_use` (Messages) or `function_call` (Responses): Vigie runs only the two allowed tools as MCP `tools/call`.
+     Other names get "tool not allowed". Results are clipped to 20 000 characters. Continuation replays the preceding
+     assistant output and the tool results (`tool_result` or `function_call_output`), without a gateway session.
+   - A final text answer goes to `parse_report`, whose result `record_result` writes (ready with `current`, or done
+     with `event_id` and link, or failed);
    - out of turns or time: failed, "the order ran out of turns" or "of time".
 5. A `vigied` restart drops running orders. The follow-up stays `looking` or `sending`, shows stalled after 600 s
    (`STALL_SECONDS`) and can be sent again. The marker in the event description keeps a retried create from making a
@@ -417,7 +417,7 @@ Paths are under `/v1`. Shapes are in `openapi.json`; the integrator's rules are 
 | `GET /ids/{id}` | what an id names: `[{kind: todo, id, old_id, title}]` (§5) |
 | `POST /verb`, `GET /verbs` | run a CLI leaf `{argv, stdin?}` → `{code, stdout, stderr}`; the leaf catalogue |
 | `POST /events` | events into Vigie (§3.4) |
-| `GET /health` | no token: `{ok, version, now, db, scheduler, outbox: {pending, stuck, oldest_ts}, mimic, imported}` |
+| `GET /health` | no token: `{ok, version, now, db, scheduler, outbox: {pending, stuck, oldest_ts}, mimic, imported, omp_model_selectors?}` |
 | `GET /outbox`, `POST /outbox/{id}/retry` | the undelivered events (`all=1`: the delivered too); put one back in line |
 | `POST /backup` | a sealed backup now; the owner's alone |
 | `POST /import` | import a host's snapshot bundle (§6); caller `user` or `service` |

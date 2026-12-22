@@ -1,20 +1,19 @@
-//! The Mimic client: `POST {mimic.url}/v1/messages` with `Authorization: Bearer <key>`. One deadline per call, retries
-//! included: a transport error (no reply), 429, 500, 502, 503 or 529 is retried after 2 s, then 8 s (`retry-after`
-//! instead when Mimic sends it and the deadline allows); any other non-2xx answer fails at once. A reply whose
-//! `stop_reason` is `max_tokens` or `refusal` is a failure naming it.
+//! Route each model call to direct Mimic Messages or the exact OMP Responses gateway, within the caller's deadline.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use vigie_core::config::Config;
 use vigie_core::http::{HttpClient, HttpFailure, JSON_CONTENT_TYPE};
 use vigie_core::{Clock, ConfigDir, Env, Error, StateDir};
 
 use crate::config::{self, MimicConfig};
+use crate::conversation::{Turn, mimic_turn, responses_request, responses_turn};
 use crate::error::MimicError;
+use crate::omp::OmpClient;
 use crate::reply::{json_reply, model_failed};
-use crate::target::Target;
+use crate::target::{Route, Target, messages_request};
 
 pub const ANTHROPIC_VERSION: &str = "2023-06-01";
 /// The scan judge's room for its answer and the thinking before it.
@@ -34,36 +33,37 @@ pub const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(2), Duration::from_
 /// The statuses worth another attempt.
 const RETRYABLE: [u16; 5] = [429, 500, 502, 503, 529];
 
-/// Mimic as one client: where it answers, the state dir its key is read from at each call, the clock its deadlines run
-/// on.
+/// Runs a [`Target`] on its own backend. Mimic uses the configured URL and state key; OMP owns its provider credentials.
 #[derive(Debug, Clone)]
-pub struct MimicClient {
+pub struct ModelClient {
     http: HttpClient,
     url: String,
     state: StateDir,
     clock: Arc<dyn Clock>,
+    omp: OmpClient,
 }
 
-impl MimicClient {
-    /// A client of the Mimic at `url`, its key read from `state`'s `mimic-key`.
+impl ModelClient {
+    /// The model client with direct Mimic at `url` and the OMP transport selected by the daemon's environment.
     pub fn new(
         env: &Env,
         url: &str,
         state: StateDir,
         clock: Arc<dyn Clock>,
-    ) -> Result<MimicClient, Error> {
-        Ok(MimicClient {
+    ) -> Result<Self, Error> {
+        Ok(Self {
             http: HttpClient::with_connect_timeout(env, CONNECT_TIMEOUT)?,
             url: url.trim().trim_end_matches('/').to_owned(),
             state,
             clock,
+            omp: OmpClient::new(env)?,
         })
     }
 
-    /// The client `vigied` runs on: `mimic.url` from `vigie.json` (and `VIGIE_MIMIC_URL`), the key in the state dir.
-    pub fn from_env(env: &Env, clock: Arc<dyn Clock>) -> Result<MimicClient, Error> {
+    /// The daemon's client: `mimic.url` from config, the state dir's Mimic key, and OMP via `VIGIE_OMP_SOCKET` or stdio.
+    pub fn from_env(env: &Env, clock: Arc<dyn Clock>) -> Result<Self, Error> {
         let config = Config::load(&ConfigDir::resolve(env)?, env)?;
-        MimicClient::new(env, &config.mimic.url, StateDir::resolve(env)?, clock)
+        Self::new(env, &config.mimic.url, StateDir::resolve(env)?, clock)
     }
 
     /// The clock the deadlines run on.
@@ -71,16 +71,15 @@ impl MimicClient {
         &self.clock
     }
 
-    /// The configured address and key, or what is missing.
-    pub fn config(&self) -> Result<MimicConfig, MimicError> {
+    fn mimic_config(&self) -> Result<MimicConfig, MimicError> {
         config::load(&self.url, &self.state)
     }
 
     /// One Messages request, retried within `timeout`: the answer, an object. Every other outcome is a
     /// [`model_failed`] saying why: Mimic not set up, `Mimic unreachable at <url>: …`, Mimic's
     /// `"<status> <type>: <message>"`, or an answer that is not a message.
-    pub async fn message(&self, body: &Value, timeout: Duration) -> Result<Value, Error> {
-        let mimic = self.config().map_err(|e| model_failed(e.report()))?;
+    async fn message(&self, body: &Value, timeout: Duration) -> Result<Value, Error> {
+        let mimic = self.mimic_config().map_err(|e| model_failed(e.report()))?;
         let url = format!("{}/v1/messages", mimic.url);
         let authorization = format!("Bearer {}", mimic.key);
         let headers = [
@@ -140,6 +139,39 @@ impl MimicClient {
         }
     }
 
+    pub(crate) async fn calendar_turn(
+        &self,
+        target: &Target,
+        history: &[Value],
+        tools: &[Value],
+        timeout: Duration,
+    ) -> Result<Turn, Error> {
+        let max_tokens = CALENDAR_TURN_MAX_TOKENS;
+        match target.route() {
+            Route::Mimic { model, effort } => {
+                let request =
+                    messages_request(model, effort.as_deref(), max_tokens, history, tools);
+                mimic_turn(self.message(&request, timeout).await?, max_tokens)
+            }
+            Route::Omp(model) => {
+                self.responses(model, history, tools, max_tokens, timeout)
+                    .await
+            }
+        }
+    }
+
+    async fn responses(
+        &self,
+        model: &str,
+        input: &[Value],
+        tools: &[Value],
+        max_tokens: u64,
+        timeout: Duration,
+    ) -> Result<Turn, Error> {
+        let request = responses_request(model, max_tokens, input, tools);
+        responses_turn(self.omp.responses(&request, timeout).await?, max_tokens)
+    }
+
     /// The text of one call of `target` on `prompt`: the `text` blocks of the answer, joined.
     pub async fn text(
         &self,
@@ -148,20 +180,33 @@ impl MimicClient {
         max_tokens: u64,
         timeout: Duration,
     ) -> Result<String, Error> {
-        let request = target.request(
-            max_tokens,
-            &[serde_json::json!({"role": "user", "content": prompt})],
-        );
-        let answer = self.message(&request, timeout).await?;
-        check_stop(&answer, max_tokens)?;
-        let text = text_of(&answer);
+        let input = [json!({"role": "user", "content": prompt})];
+        let text = match target.route() {
+            Route::Mimic { model, effort } => {
+                let request = messages_request(model, effort.as_deref(), max_tokens, &input, &[]);
+                let answer = self.message(&request, timeout).await?;
+                check_stop(&answer, max_tokens)?;
+                text_of(&answer)
+            }
+            Route::Omp(model) => match self
+                .responses(model, &input, &[], max_tokens, timeout)
+                .await?
+            {
+                Turn::Text(text) => text,
+                Turn::Tools(_) => {
+                    return Err(model_failed(
+                        "OMP's model called a tool when none was offered".to_owned(),
+                    ));
+                }
+            },
+        };
         if text.trim().is_empty() {
             return Err(model_failed("the model answered no text".to_owned()));
         }
         Ok(text)
     }
 
-    /// [`MimicClient::text`], read as the JSON the prompt asks for ([`json_reply`]).
+    /// [`ModelClient::text`], read as the JSON the prompt asks for ([`json_reply`]).
     pub async fn json(
         &self,
         target: &Target,

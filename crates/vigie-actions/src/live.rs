@@ -9,7 +9,7 @@ use vigie_channels::exec::Exec;
 use vigie_channels::mcp::HttpMcpOpener;
 use vigie_core::{Clock, Env, Error};
 use vigie_db::Db;
-use vigie_model::MimicClient;
+use vigie_model::ModelClient;
 
 use super::followup_order::{OrderDeps, OrderTasks};
 use super::reply_deps::{LiveDeps, live_deps};
@@ -45,13 +45,13 @@ impl ActionDeps {
         }
     }
 
-    /// The live actions: Mimic as `mimic.url` and the key say, MCP servers as `config/mcp.json` lists them
-    /// (Slack's included), each opened at its first use.
+    /// The live actions use the configured model client and the MCP servers listed in `config/mcp.json`,
+    /// each opened at its first use.
     pub fn live(
         db: Arc<Mutex<Db>>,
         env: &Env,
         clock: Arc<dyn Clock>,
-        mimic: MimicClient,
+        model_client: ModelClient,
         exec: Arc<dyn Exec>,
         tasks: OrderTasks,
     ) -> ActionDeps {
@@ -59,10 +59,10 @@ impl ActionDeps {
             env: env.clone(),
             exec: Arc::clone(&exec),
         };
-        let orders = OrderDeps::new(db, mimic.clone(), Arc::new(calendar), clock, tasks);
+        let orders = OrderDeps::new(db, model_client.clone(), Arc::new(calendar), clock, tasks);
         let (env, exec) = (env.clone(), exec);
         ActionDeps::new(orders, move || {
-            live_deps(&env, Arc::clone(&exec), mimic.clone())
+            live_deps(&env, Arc::clone(&exec), model_client.clone())
         })
     }
 

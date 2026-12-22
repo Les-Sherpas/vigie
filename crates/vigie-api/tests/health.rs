@@ -1,4 +1,4 @@
-//! `GET /v1/health`: `{ok, version, now, db, mimic, scheduler, outbox, imported}`, no token.
+//! Unauthenticated `GET /v1/health`: service status and the OMP model-selector capability.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -27,6 +27,12 @@ async fn health_answers_ok_the_version_the_clock_and_the_db() {
         "application/json"
     );
     let mut body: Value = response.json().unwrap();
+    support::assert_fits("Health", &body);
+    assert_eq!(
+        body.as_object_mut().unwrap().remove("omp_model_selectors"),
+        Some(json!(true))
+    );
+    support::assert_fits("Health", &body);
     let mimic = body.as_object_mut().unwrap().remove("mimic").unwrap();
     assert!(mimic.is_string() && mimic != "ok", "{mimic}");
     assert_eq!(

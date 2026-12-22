@@ -26,7 +26,7 @@ use vigie_core::Clock;
 use vigie_core::iso::due_ts;
 use vigie_core::levels::Level;
 use vigie_db::Db;
-use vigie_model::MimicClient;
+use vigie_model::ModelClient;
 use vigie_store::followups::{
     Calendar, CalendarSpec, Change, CommitmentSpec, DecisionSpec, EventFields, Match, Op, Origin,
     Spec, State, delete_for, insert, of_todo, of_todos, open_commitments, parse, read, transition,
@@ -36,10 +36,11 @@ use vigie_store::store::{
     COMMIT_NOTE, FindingTodo, NewTodo, Todo, TodoSource, add_finding_todo, add_todo,
     attach_citation, commit_todo, resolve_todo_id, set_todo_state, undo_todo,
 };
-use vigie_store::stored::store_value;
+use vigie_store::stored::{forget_value, store_value};
 use vigie_testkit::db::base_db as testdb;
 use vigie_testkit::fake_mcp::FakeMcp;
 use vigie_testkit::mimic::{FakeMimic, Turn};
+use vigie_testkit::omp::{FakeOmp, text as omp_text};
 
 const T0: f64 = 1_800_000_000.0;
 
@@ -370,7 +371,7 @@ impl World {
         let launched = Arc::new(Mutex::new(Vec::new()));
         let mut deps = OrderDeps::new(
             Arc::clone(&db),
-            MimicClient::new(
+            ModelClient::new(
                 &vigie_core::Env::empty().with("VIGIE_UNDER_TEST", "1"),
                 &mimic.url,
                 state,
@@ -523,6 +524,119 @@ async fn an_update_is_looked_up_then_applied_only_once_found_each_order_its_own_
         Some(json!({"event_id": "EV1", "link": "https://calendar.test/EV1"}))
     );
     assert!(w.mimic.prompts()[1].contains("\"send_updates\": \"all\""));
+}
+
+#[tokio::test]
+async fn saved_omp_models_find_and_apply_a_calendar_update_with_the_scout_override_then_default() {
+    const SCOUT: &str = "openai-codex/gpt-6.1-terra:xhigh";
+    const DEFAULT: &str = "openai-codex/gpt-6.1-terra:low";
+    let db = testdb();
+    store_value(&db, "models.default", DEFAULT, T0).unwrap();
+    store_value(&db, "scout.model", SCOUT, T0).unwrap();
+    let (_, id) = calendar_todo(&db, moved());
+    let fake = FakeOmp::start();
+    let state = tempfile::tempdir().unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(StepClock::at(T0));
+    let mcp = FakeMcp::default();
+    mcp.offering("google-workspace", calendar_tools())
+        .answer(
+            "get_events",
+            vec![json!("Offsite (EV1), December 3 at 10:00")],
+        )
+        .answer(
+            "manage_event",
+            vec![json!("Offsite (EV1) moved to December 4 at 10:00")],
+        );
+    let db = Arc::new(Mutex::new(db));
+    let mut deps = OrderDeps::new(
+        Arc::clone(&db),
+        support::omp_client(&fake, &state, Arc::clone(&clock)),
+        Arc::new(mcp.clone()),
+        clock,
+        OrderTasks::default(),
+    );
+    let queued = Arc::new(Mutex::new(Vec::new()));
+    deps.launcher = Some({
+        let queued = Arc::clone(&queued);
+        Arc::new(move |_, run| queued.lock().unwrap().push(run))
+    });
+    let args_lookup = json!({"calendar_id": "primary", "query": "Offsite"});
+    let args_apply = json!({
+        "calendar_id": "primary",
+        "action": "update",
+        "event_id": "EV1",
+        "start": "2026-12-04T10:00:00+01:00",
+        "end": "2026-12-04T11:00:00+01:00",
+        "send_updates": "all"
+    });
+    let call = |name: &str, args: &Value| {
+        json!({
+            "status": "completed",
+            "output": [{
+                "type": "function_call",
+                "id": format!("fc_{name}"),
+                "call_id": format!("call_{name}"),
+                "name": name,
+                "arguments": args.to_string(),
+                "status": "completed"
+            }]
+        })
+    };
+    fake.push(call("get_events", &args_lookup));
+    fake.push(omp_text(
+        r#"{"status":"done","event_id":"EV1","event":{"title":"Offsite","start":"2026-12-03T10:00:00+01:00"}}"#,
+    ));
+    assert_eq!(look_up(&deps, id).unwrap().state, State::Looking);
+    let lookup = queued.lock().unwrap().pop().unwrap();
+    let found = run_order(&deps, lookup.id, &lookup.token, lookup.order)
+        .await
+        .unwrap();
+    assert_eq!(found.state, State::Ready);
+    assert_eq!(found.event_id.as_deref(), Some("EV1"));
+    assert_eq!(found.current.unwrap()["title"], "Offsite");
+    assert_eq!(mcp.args_of("get_events"), [args_lookup]);
+    assert!(
+        mcp.args_of("manage_event").is_empty(),
+        "lookup cannot change the event"
+    );
+
+    forget_value(&db.lock().unwrap(), "scout.model").unwrap();
+    fake.push(call("manage_event", &args_apply));
+    fake.push(omp_text(
+        r#"{"status":"done","event_id":"EV1","link":"https://calendar.test/EV1"}"#,
+    ));
+    assert_eq!(apply(&deps, id, true).unwrap().state, State::Sending);
+    let update = queued.lock().unwrap().pop().unwrap();
+    let done = run_order(&deps, update.id, &update.token, update.order)
+        .await
+        .unwrap();
+    assert_eq!(done.state, State::Done);
+    assert_eq!(
+        done.result,
+        Some(json!({"event_id": "EV1", "link": "https://calendar.test/EV1"}))
+    );
+    assert_eq!(mcp.args_of("manage_event"), [args_apply]);
+
+    let requests = fake.requests();
+    let targets: Vec<_> = requests
+        .iter()
+        .map(|request| request["model"].as_str().unwrap())
+        .collect();
+    assert_eq!(targets, [SCOUT, SCOUT, DEFAULT, DEFAULT]);
+    let lookup_prompt = requests[0]["input"][0]["content"].as_str().unwrap();
+    assert!(
+        lookup_prompt.contains("\"order\": \"lookup\""),
+        "{lookup_prompt}"
+    );
+    let update_prompt = requests[2]["input"][0]["content"].as_str().unwrap();
+    assert!(
+        update_prompt.contains("\"event_id\": \"EV1\""),
+        "{update_prompt}"
+    );
+    assert!(
+        update_prompt.contains("\"send_updates\": \"all\""),
+        "{update_prompt}"
+    );
 }
 
 #[tokio::test]
@@ -783,12 +897,12 @@ async fn the_task_runs_the_order_it_was_spawned_for_and_records_the_report() {
     assert_eq!(held.token, None, "the order is spent");
 }
 
-/// What escapes the run (no Mimic key, an unreachable server) fails the follow-up with that text.
+/// A malformed stored model ref fails the background order and names the setting on the follow-up.
 #[tokio::test]
 async fn a_task_that_cannot_start_its_run_fails_the_follow_up_with_why() {
     let db = base_db();
     let (_, id) = calendar_todo(&db, moved());
-    store_value(&db, "scout.model", "openrouter/some/model", T0).unwrap();
+    store_value(&db, "scout.model", "openrouter/", T0).unwrap();
     let w = World::new(db, false);
     look_up(&w.deps, id).unwrap();
     w.deps.tasks.wait(Duration::from_secs(20)).await;

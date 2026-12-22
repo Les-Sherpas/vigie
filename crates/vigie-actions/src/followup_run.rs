@@ -23,8 +23,7 @@ use vigie_core::template::{TemplateValue, Values, render};
 use vigie_core::{Clock, Error};
 use vigie_db::Db;
 use vigie_model::{
-    ACK_MAX_TOKENS, ACK_TIMEOUT, CalendarOrder, DRAFT_MAX_TOKENS, DRAFT_TIMEOUT, MimicClient,
-    Report,
+    ACK_MAX_TOKENS, ACK_TIMEOUT, CalendarOrder, DRAFT_MAX_TOKENS, DRAFT_TIMEOUT, Report,
 };
 use vigie_store::followups::{
     CalendarSpec, Change, CommitmentSpec, DecisionSpec, Followup, Op, Origin, Spec, State, insert,
@@ -37,7 +36,7 @@ use super::channels::send_failed;
 use super::followup_order::{OrderDeps, start};
 use super::replies::{
     DecideDeps, DraftDeps, PromptInput, Target, build_prompt, conversation_of, deliver_to,
-    mimic_down, model_of, parse_options, target_of,
+    model_of, model_unavailable, parse_options, target_of,
 };
 use super::reply_send::SendResult;
 use super::voice::Voice;
@@ -155,10 +154,10 @@ async fn draft_one(
         revision: None,
     })?;
     let stdout = deps
-        .mimic
+        .model_client
         .text(&model, &prompt, budget.max_tokens, budget.timeout)
         .await
-        .map_err(mimic_down)?;
+        .map_err(model_unavailable)?;
     Ok((parse_options(&stdout)?.swap_remove(0), target))
 }
 
@@ -955,18 +954,14 @@ pub async fn run_order(
             vigie_scout::scan::target_of(&db)?,
         )
     };
-    let report = run_report(&deps.mimic, deps.mcp.as_ref(), &model, &server, &prompt).await;
+    let report = CalendarOrder::new(
+        &deps.model_client,
+        deps.mcp.as_ref(),
+        &model,
+        &server,
+        &prompt,
+    )
+    .run()
+    .await;
     record_result(&locked(&deps.db), id, token, &report, deps.clock.now())
-}
-
-async fn run_report(
-    mimic: &MimicClient,
-    mcp: &dyn vigie_channels::mcp::McpOpener,
-    model: &vigie_model::Target,
-    server: &str,
-    prompt: &str,
-) -> Report {
-    CalendarOrder::new(mimic, mcp, model, server, prompt)
-        .run()
-        .await
 }

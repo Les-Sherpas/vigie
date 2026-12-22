@@ -2,11 +2,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
 use std::pin::Pin;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tempfile::TempDir;
-use vigie_core::{Clock, StateDir};
+use vigie_core::{Clock, Env, StateDir};
+use vigie_model::ModelClient;
+use vigie_testkit::omp::FakeOmp;
 
 pub const MIMIC_KEY: &str = "mimic-key-of-the-tests";
 
@@ -44,4 +46,17 @@ pub fn state() -> (TempDir, StateDir) {
     std::fs::write(dir.path().join("mimic-key"), format!("{MIMIC_KEY}\n")).unwrap();
     let state = StateDir::at(dir.path());
     (dir, state)
+}
+
+pub fn omp_client(fake: &FakeOmp, state: &TempDir, clock: Arc<dyn Clock>) -> ModelClient {
+    let env = Env::empty()
+        .with("VIGIE_UNDER_TEST", "1")
+        .with("VIGIE_OMP_SOCKET", &fake.socket);
+    ModelClient::new(
+        &env,
+        "http://mimic-unused.invalid",
+        StateDir::at(state.path()),
+        clock,
+    )
+    .unwrap()
 }

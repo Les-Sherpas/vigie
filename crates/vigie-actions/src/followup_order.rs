@@ -10,7 +10,7 @@ use tokio::task::JoinSet;
 use vigie_channels::mcp::McpOpener;
 use vigie_core::Clock;
 use vigie_db::Db;
-use vigie_model::{MimicClient, Report};
+use vigie_model::{ModelClient, Report};
 
 use super::followup_run::{Order, record_result, run_order};
 
@@ -56,11 +56,11 @@ impl OrderTasks {
     }
 }
 
-/// What an order reaches: the db, Mimic, the calendar's MCP server, the clock, and the tasks it runs as.
+/// What an order reaches: the db, the model client, the calendar's MCP server, the clock, and its tasks.
 #[derive(Clone)]
 pub struct OrderDeps {
     pub db: Arc<Mutex<Db>>,
-    pub mimic: MimicClient,
+    pub model_client: ModelClient,
     pub mcp: Arc<dyn McpOpener>,
     pub clock: Arc<dyn Clock>,
     pub tasks: OrderTasks,
@@ -80,14 +80,14 @@ impl OrderDeps {
     /// Orders run as tasks.
     pub fn new(
         db: Arc<Mutex<Db>>,
-        mimic: MimicClient,
+        model_client: ModelClient,
         mcp: Arc<dyn McpOpener>,
         clock: Arc<dyn Clock>,
         tasks: OrderTasks,
     ) -> OrderDeps {
         OrderDeps {
             db,
-            mimic,
+            model_client,
             mcp,
             clock,
             tasks,

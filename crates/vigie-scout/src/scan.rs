@@ -1,8 +1,7 @@
 //! One source's scan, run by vigied with no agent: fetch the next unjudged batch, judge it in one stateless model run,
 //! record each finding as a todo at once, with no review in between — a message the judge could not settle too, its
-//! doubt in the todo's text — ack the batch, until the source has nothing more. The
-//! judgement is the only model turn, and it holds no tool: it is a one-shot call to Mimic holding no tool, so a
-//! message's text is data it cannot act on. Its context is the batch alone, never a session that grows.
+//! doubt in the todo's text — ack the batch, until the source has nothing more. The judgement is the only model
+//! turn, and it has no tools to act on a message's text. Its context is the batch alone, never a session that grows.
 //!
 //! What the model returns is checked here: a finding must name a message of the batch, a level and a one-line title;
 //! the source it cites is built from that message, never written by the model. A batch whose run fails is not acked,
@@ -24,7 +23,7 @@ use vigie_core::levels::{Level, parse_level};
 use vigie_core::template::{TemplateValue, Values, render};
 use vigie_core::{Clock, Env, Error, StateDir};
 use vigie_db::Db;
-use vigie_model::{JUDGE_MAX_TOKENS, JUDGE_TIMEOUT, MimicClient, Target, json_reply, model_failed};
+use vigie_model::{JUDGE_MAX_TOKENS, JUDGE_TIMEOUT, ModelClient, Target, json_reply, model_failed};
 use vigie_store::finding::{NewFinding, claim_id};
 use vigie_store::followups::{self, OpenCommitment};
 use vigie_store::prompts::effective;
@@ -66,8 +65,8 @@ pub type ScanPrefilter =
 #[derive(Clone)]
 pub struct ScanDeps {
     pub fetch: ScanFetch,
-    /// Mimic, which the judge calls.
-    pub model: MimicClient,
+    /// The client the judge calls.
+    pub model: ModelClient,
     /// Where a scan's urgent findings are told.
     pub reporter: Arc<dyn ScanReporter>,
     pub push: Push,
@@ -405,7 +404,7 @@ pub fn model_of(db: &Db) -> Result<(&'static str, String), Error> {
     ))
 }
 
-/// [`model_of`], resolved for the wire; a stored ref Mimic cannot be called with is refused naming its setting.
+/// [`model_of`], resolved for the wire; an invalid stored ref is refused naming its setting.
 pub fn target_of(db: &Db) -> Result<Target, Error> {
     let (setting, model) = model_of(db)?;
     Target::parse(setting, &model)
@@ -1046,11 +1045,11 @@ fn backfill_line(o: &ScanOutcome) -> Option<String> {
     ))
 }
 
-/// What a scan reaches outside the db that `vigied` supplies: Mimic, where reports go, the phone push and the runner
-/// of `!cmd` MCP headers.
+/// What a scan reaches outside the db that `vigied` supplies: the model client, where reports go, the phone push and
+/// the runner of `!cmd` MCP headers.
 #[derive(Clone)]
 pub struct LiveScan {
-    pub mimic: MimicClient,
+    pub model: ModelClient,
     pub reporter: Arc<dyn ScanReporter>,
     pub push: Push,
     pub exec: Arc<dyn Exec>,
@@ -1096,7 +1095,7 @@ fn live_deps(live: &LiveScan, env: &Env, clock: &Arc<dyn Clock>) -> Result<ScanD
     };
     Ok(ScanDeps {
         fetch,
-        model: live.mimic.clone(),
+        model: live.model.clone(),
         reporter: Arc::clone(&live.reporter),
         push: Arc::clone(&live.push),
         state_dir,

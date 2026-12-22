@@ -21,7 +21,7 @@ use vigie_actions::reply_send::{SendResult, SendTarget, send};
 use vigie_channels::channels::slack_mcp::{READ_THREAD, SEND};
 use vigie_channels::exec::FakeExec;
 use vigie_core::{Clock, Error, StateDir};
-use vigie_model::MimicClient;
+use vigie_model::ModelClient;
 use vigie_store::store::TodoSource;
 use vigie_testkit::channels::Keys;
 use vigie_testkit::fake_mcp::{FakeMcpServer, ToolAnswer};
@@ -39,7 +39,7 @@ fn world() -> World {
     let keys = Keys::new();
     let (mimic_dir, mimic_state) = state();
     let clock: Arc<dyn Clock> = Arc::new(StepClock::at(T0));
-    let mimic = MimicClient::new(keys.env(), "http://mimic.fake", mimic_state, clock).unwrap();
+    let mimic = ModelClient::new(keys.env(), "http://mimic.fake", mimic_state, clock).unwrap();
     let deps = live_deps(keys.env(), Arc::new(FakeExec::new()), mimic).unwrap();
     World {
         keys,
@@ -214,7 +214,7 @@ fn the_actions_clients_are_built_per_call_and_a_broken_channels_json_refuses_the
     let keys = Keys::new();
     let (_mimic_dir, mimic_state) = state();
     let clock: Arc<dyn Clock> = Arc::new(StepClock::at(T0));
-    let mimic = MimicClient::new(
+    let mimic = ModelClient::new(
         keys.env(),
         "http://mimic.fake",
         StateDir::at(mimic_state.path()),

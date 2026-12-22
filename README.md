@@ -1,7 +1,7 @@
 # vigie
 
-Vigie collects to-dos. Its scouts read Slack, Gmail, WhatsApp and iMessage, judge what they find through Mimic (a model
-gateway), and keep each finding as a to-do at once, with its follow-ups, in one SQLite database. It exposes them through an
+Vigie collects to-dos. Its scouts read Slack, Gmail, WhatsApp and iMessage, judge what they find with a model through
+Mimic or OMP, and keep each finding as a to-do with its follow-ups in one SQLite database. It exposes them through an
 HTTP API and delivers signed events to an integrator; it never acts on a to-do itself. The design is
 [docs/design.md](docs/design.md) (section numbers § below point into it); the contract an integrator codes against is
 [docs/integration.md](docs/integration.md).
@@ -70,6 +70,17 @@ own recipient before sealing real ones. The identity that opens them is `age.ide
 vigie secret set perso/NTFY_TOKEN                # the value is read on stdin, never in argv
 vigie secret list                                # names, hints and times, never a value
 ```
+
+## Choosing models
+
+Set `scout.model` for scans and calendar orders, `replies.model` for drafts, and `models.default` for either when its
+own setting is empty. The default remains `mimic/auto`. Model refs use `provider/model` with an optional effort,
+for example `openai-codex/gpt-6.1-terra:xhigh` when that model and effort are available in OMP.
+
+`mimic/` models keep using `mimic.url` and the existing Mimic key. Other models require either a private
+`VIGIE_OMP_SOCKET` or `omp auth-gateway stdio --exact-model` on the daemon's `PATH`, with the provider configured and
+authenticated in that daemon account's OMP profile (for example via OMP's `/login` for Codex). No provider token belongs
+in Vigie. See the [gateway contract](docs/integration.md#omp-model-gateway) for paired deployments.
 
 ## On a Mac, then on a server
 

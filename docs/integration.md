@@ -18,7 +18,28 @@ integrator's job, done through the API below. The machine-readable contract is `
   `todo followup-draft` and `todo followup-accept` carry the user's voice text as the string `voice` in their body. Vigie
   keeps no voice of its own: without a non-blank `voice` the draft is refused (409), before any model call.
 - Errors: `{"error": "<text>"}` with 400 (bad input), 401 (token), 404, 409 (refused, in words a person can read),
-  413 (body over its cap), 500, 503 (Mimic, a channel or an MCP server unreachable).
+  413 (body over its cap), 500, 503 (a dependency is unavailable).
+
+## OMP model gateway
+
+Settings `scout.model`, `replies.model` and `models.default` take exact catalog refs, such as
+`openai-codex/gpt-6.1-terra:xhigh`. Catalog and credential availability is checked when the model runs, not when
+saving the setting. The `mimic/` provider and `mimic/auto` default still use the existing Mimic URL and key.
+
+`GET /v1/health` returns `omp_model_selectors: true` when the running Vigie supports these refs. If the field is
+absent or false, offer only Mimic refs. This capability does not check whether OMP is reachable or authenticated.
+
+For a paired deployment, set `VIGIE_OMP_SOCKET` to the absolute path of a private inference gateway Unix socket,
+accessible to Vigie but not to unrelated clients. Vigie sends `POST /v1/responses`: a non-streaming JSON request
+with `model` (unchanged ref), `input`, `max_output_tokens`, and, for calendar only, `tools` and
+`tool_choice: "auto"`. Calendar tools are ordinary `get_events` and `manage_event` functions. Vigie runs them
+locally and replays assistant output and `function_call_output` items as input to the next request.
+Return a Responses JSON object or a non-2xx error with `{"error":{"message":"…"}}`. The gateway must resolve the exact
+OMP ref, including its effort, without model fallback. No OMP credential files need to be mounted into Vigie.
+
+Without that socket setting, non-Mimic calls require `omp auth-gateway stdio --exact-model` with Responses support
+(verified with OMP `19.8.6-spare.3`) and a working OMP provider configuration under the daemon's user. A socket
+failure never falls back to stdio or Mimic.
 
 ## Reading to-dos
 
@@ -50,7 +71,7 @@ all"), `GET /v1/todos/generation` (a counter bumped by every to-do write: poll i
 
 ## Operations
 
-- `GET /v1/health` (no token): `{ok, version, now, db, scheduler, outbox: {pending, stuck, oldest_ts}, mimic, imported}`.
+- `GET /v1/health` (no token): `{ok, version, now, db, scheduler, outbox: {pending, stuck, oldest_ts}, mimic, imported, omp_model_selectors?}`.
 - `GET /v1/outbox` (`all=1` adds the delivered events), `POST /v1/outbox/{id}/retry`: the undelivered and failed
   events, and one put back in line.
 - `POST /v1/backup`: a sealed backup now (caller `user`).

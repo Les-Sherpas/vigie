@@ -27,7 +27,7 @@ use vigie_api::{ApiDeps, Shared, app_with_actions};
 use vigie_channels::exec::{Exec, FakeExec};
 use vigie_core::{Clock, Env, FixedClock};
 use vigie_db::Db;
-use vigie_model::MimicClient;
+use vigie_model::ModelClient;
 use vigie_scout::scheduler::{Actions, Scheduler};
 use vigie_store::followups::{
     Calendar, CalendarSpec, EventFields, Match, Op, Spec, State, insert, of_todo, parse, read,
@@ -90,12 +90,12 @@ impl Suite {
             tokens: tokens(),
         });
         let exec: Arc<dyn Exec> = Arc::new(FakeExec::new());
-        let mimic = MimicClient::from_env(&env, Arc::clone(&clock)).unwrap();
+        let model_client = ModelClient::from_env(&env, Arc::clone(&clock)).unwrap();
         let actions = ActionDeps::live(
             Arc::clone(&deps.db),
             &env,
             Arc::clone(&clock),
-            mimic,
+            model_client,
             exec,
             OrderTasks::default(),
         );

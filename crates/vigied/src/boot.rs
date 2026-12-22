@@ -17,7 +17,7 @@ use vigie_core::state::private_dir;
 use vigie_core::{Env, Error, clock_from_env};
 use vigie_db::Db;
 use vigie_hooks::{OutboxReporter, Sender};
-use vigie_model::MimicClient;
+use vigie_model::ModelClient;
 use vigie_notify::backup::VigieBackup;
 use vigie_notify::ntfy::scan_push;
 use vigie_notify::sync::NotifySync;
@@ -72,11 +72,11 @@ pub async fn run(env: Env) -> Result<(), Error> {
     );
     let db = Arc::new(Mutex::new(db));
     let tasks = ScanTasks::default();
-    let mimic = MimicClient::from_env(&env, Arc::clone(&clock))?;
+    let model_client = ModelClient::from_env(&env, Arc::clone(&clock))?;
     let exec: Arc<dyn Exec> = Arc::new(RealExec::new(env.clone()));
     let scout_scan = ScoutScan {
         live: Some(LiveScan {
-            mimic: mimic.clone(),
+            model: model_client.clone(),
             reporter: Arc::new(OutboxReporter::new(Arc::clone(&clock))),
             push: scan_push(env.clone(), Arc::clone(&clock)),
             exec: Arc::clone(&exec),
@@ -122,7 +122,7 @@ pub async fn run(env: Env) -> Result<(), Error> {
         Arc::clone(&db),
         &env,
         Arc::clone(&clock),
-        mimic,
+        model_client,
         exec,
         orders.clone(),
     );

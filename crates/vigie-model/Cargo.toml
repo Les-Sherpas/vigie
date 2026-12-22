@@ -1,6 +1,6 @@
 [package]
 name = "vigie-model"
-description = "The Mimic client: Messages calls, JSON replies, the calendar tool loop"
+description = "Mimic and OMP calls, JSON replies and the calendar tool loop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

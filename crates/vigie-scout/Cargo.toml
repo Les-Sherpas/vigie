@@ -1,6 +1,6 @@
 [package]
 name = "vigie-scout"
-description = "Probe, fetch, judge, propose, triage, tracker, prefilter, icons, switch, scheduler"
+description = "Probe, fetch, judge, propose, tracker, prefilter, icons, switch, scheduler"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

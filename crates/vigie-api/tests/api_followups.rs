@@ -27,7 +27,7 @@ use vigie_actions::reply_fetch::FetchDeps;
 use vigie_actions::reply_send::SendDeps;
 use vigie_channels::channels::config::ScoutConfig;
 use vigie_core::{Clock, Env, StateDir};
-use vigie_model::MimicClient;
+use vigie_model::ModelClient;
 use vigie_scout::scheduler::{Actions, Scheduler};
 use vigie_store::followups::{
     Calendar, CalendarSpec, CommitmentSpec, DecisionSpec, EventFields, Match, Op, Origin, Spec,
@@ -36,6 +36,7 @@ use vigie_store::followups::{
 use vigie_store::store::{NewTodo, Todo, TodoSource, add_todo, commit_todo};
 use vigie_testkit::fake_mcp::FakeMcp;
 use vigie_testkit::mimic::{FakeMimic, Turn};
+use vigie_testkit::omp::{self, FakeOmp};
 
 const NOW: f64 = support::NOW;
 const SESSION: &str = "session:ann@/work/api";
@@ -67,9 +68,8 @@ struct World {
     _dir: TempDir,
 }
 
-/// The API with its actions wired: Mimic the fake, the MCP servers the fake (the calendar's two included), the receiver
-/// the webhook recorder. `mimic_url` names another Mimic when given (one that is down).
-fn world_with(mimic_url: Option<&str>) -> World {
+/// The API with its actions wired to in-process gateways and MCP servers. `mimic_url` overrides the fake Mimic URL.
+fn world_with(mimic_url: Option<&str>, omp: Option<&FakeOmp>) -> World {
     let mimic = FakeMimic::start();
     let mcp = FakeMcp::default();
     for server in ["google-workspace", "google-perso"] {
@@ -101,9 +101,13 @@ fn world_with(mimic_url: Option<&str>) -> World {
             "VIGIE_CONFIG_DIR",
             dir.path().join("config").to_str().unwrap(),
         );
+    let env = match omp {
+        Some(omp) => env.with("VIGIE_OMP_SOCKET", &omp.socket),
+        None => env,
+    };
     let mut shared = deps();
     Arc::get_mut(&mut shared).unwrap().env = env.clone();
-    let client = MimicClient::new(
+    let client = ModelClient::new(
         &env,
         mimic_url.unwrap_or(&mimic.url),
         StateDir::at(&state),
@@ -129,7 +133,7 @@ fn world_with(mimic_url: Option<&str>) -> World {
         };
         Ok(LiveDeps {
             draft: DraftDeps {
-                mimic: client.clone(),
+                model_client: client.clone(),
                 fetch: fetch.clone(),
                 chats: chats.clone(),
             },
@@ -164,7 +168,7 @@ fn world_with(mimic_url: Option<&str>) -> World {
 }
 
 fn world() -> World {
-    world_with(None)
+    world_with(None, None)
 }
 
 fn claire() -> TodoSource {
@@ -542,6 +546,37 @@ async fn a_draft_and_an_acknowledgement_are_written_in_the_voice_their_request_c
 }
 
 #[tokio::test]
+async fn the_model_saved_through_settings_writes_the_next_decision_draft() {
+    let omp = FakeOmp::start();
+    let w = world_with(None, Some(&omp));
+    let model = "openai-codex/gpt-6.1-terra:xhigh";
+    let saved = w
+        .api
+        .put("/v1/settings/replies.model", &json!({"value": model}))
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.text());
+    let (_, id) = w.decision();
+    omp.push(omp::text(r#"{"options":["Oui, demain me convient."]}"#));
+    let draft = w
+        .api
+        .post(
+            &format!("/v1/followups/{id}/draft"),
+            &json!({"answer": "yes", "voice": VOICE}),
+        )
+        .await;
+    assert_eq!(draft.status, 200, "{}", draft.text());
+    assert_eq!(
+        draft.json()["followup"]["draft"],
+        "Oui, demain me convient."
+    );
+    assert_eq!(
+        omp.requests().first().and_then(|r| r["model"].as_str()),
+        Some(model)
+    );
+    assert!(w.mimic.requests().is_empty());
+}
+
+#[tokio::test]
 async fn a_draft_request_without_a_voice_is_refused_before_any_model_run() {
     let w = world();
     let (_, accept) = w.commitment();
@@ -571,7 +606,7 @@ async fn a_draft_request_without_a_voice_is_refused_before_any_model_run() {
 
 #[tokio::test]
 async fn a_mimic_that_cannot_be_reached_is_503_and_the_followup_stays_open() {
-    let w = world_with(Some("http://127.0.0.1:9"));
+    let w = world_with(Some("http://127.0.0.1:9"), None);
     let (_, id) = w.decision();
     let drafted = w
         .api

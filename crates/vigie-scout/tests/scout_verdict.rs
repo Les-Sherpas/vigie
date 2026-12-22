@@ -448,10 +448,11 @@ fn the_scan_model_is_the_scout_setting_then_the_default_then_mimic_auto() {
         ("scout.model", "mimic/haiku:low".to_owned())
     );
     assert!(target_of(&db).is_ok());
-    store_value(&db, "scout.model", "openai/gpt", T0).unwrap();
+    store_value(&db, "scout.model", "gpt-without-a-provider", T0).unwrap();
     let err = target_of(&db).unwrap_err();
     assert!(
-        err.message().starts_with("scout.model is \"openai/gpt\""),
+        err.message()
+            .starts_with("scout.model is \"gpt-without-a-provider\""),
         "{}",
         err.message()
     );

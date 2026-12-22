@@ -79,25 +79,17 @@ async fn mimic_auto_and_a_level_map_to_the_right_body_and_headers() {
 }
 
 #[test]
-fn a_ref_of_another_provider_or_level_is_refused_naming_the_setting() {
-    for other in ["openai/gpt-5", "anthropic/claude-sonnet-5-5:low", "auto"] {
-        let err = Target::parse("scout.model", other).unwrap_err();
-        assert!(err.message().starts_with("scout.model is "), "{err:?}");
-        assert!(err.message().contains("only mimic/ models"), "{err:?}");
-    }
+fn invalid_mimic_refs_are_refused_naming_the_setting() {
+    let err = Target::parse("scout.model", "auto").unwrap_err();
+    assert!(err.message().starts_with("scout.model is "), "{err:?}");
+    assert!(err.message().contains("provider/model"), "{err:?}");
     let err = Target::parse("scout.model", "mimic/claude-haiku-5-5:minimal").unwrap_err();
     assert!(
         err.message().contains("low, medium, high, xhigh, max"),
         "{err:?}"
     );
     assert!(Target::parse("scout.model", "mimic/").is_err());
-    assert_eq!(
-        Target::parse("scout.model", "mimic/auto-eco:xhigh").unwrap(),
-        Target {
-            model: "auto-eco".to_owned(),
-            effort: Some("xhigh".to_owned())
-        }
-    );
+    assert!(Target::parse("scout.model", "mimic/:high").is_err());
 }
 
 #[tokio::test]

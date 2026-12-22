@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tempfile::TempDir;
 use vigie_core::{Clock, Env, StateDir};
-use vigie_model::MimicClient;
+use vigie_model::ModelClient;
 
 pub const KEY: &str = "mimic-key-of-the-tests";
 
@@ -56,6 +56,6 @@ pub fn state() -> (TempDir, StateDir) {
     (dir, state)
 }
 
-pub fn client(url: &str, state: &StateDir, clock: Arc<dyn Clock>) -> MimicClient {
-    MimicClient::new(&env(), url, state.clone(), clock).unwrap()
+pub fn client(url: &str, state: &StateDir, clock: Arc<dyn Clock>) -> ModelClient {
+    ModelClient::new(&env(), url, state.clone(), clock).unwrap()
 }

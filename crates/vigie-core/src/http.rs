@@ -3,7 +3,7 @@
 //! JSON). No config, no secrets, no retry policy: those belong to the caller.
 //!
 //! The pure helpers are always built; [`HttpClient`] is under `rt`. The client also carries the tests' fetch guard:
-//! under `VIGIE_UNDER_TEST` it refuses a POST or PUT to anything but loopback.
+//! under `VIGIE_UNDER_TEST` it refuses unmounted Unix sockets and POST or PUT to unmounted hosts off loopback.
 //! [`JSON_HEADERS`] is the one `content-type` pair a JSON request or reply carries.
 
 use crate::json::{js_trim, slice_utf16};
@@ -268,8 +268,8 @@ mod client {
     pub type HostFuture =
         std::pin::Pin<Box<dyn std::future::Future<Output = Result<RawReply, HttpFailure>> + Send>>;
 
-    /// A server that lives in the process: a unit test mounts one under a made-up host name ([`mount_host`]) and every
-    /// [`HttpClient`] request to that host is answered by it, with no socket.
+    /// A server that lives in the process: a unit test mounts one under a host name or socket path ([`mount_host`])
+    /// and [`HttpClient`] sends matching requests to it without a connection.
     pub trait InProcessHost: Send + Sync {
         fn handle(&self, request: HostRequest) -> HostFuture;
     }
@@ -283,21 +283,20 @@ mod client {
         HOSTS.get_or_init(Hosts::default)
     }
 
-    /// Serve `host` for every URL whose host name is `name` (`http://mimic-1.fake/...`). A name is mounted once per
-    /// process: a test picks one no other test uses.
-    pub fn mount_host(name: &str, host: std::sync::Arc<dyn InProcessHost>) {
+    /// Serve `host` for requests whose host name or configured Unix socket path equals `key`. A test picks a key no
+    /// other test uses.
+    pub fn mount_host(key: &str, host: std::sync::Arc<dyn InProcessHost>) {
         hosts()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(name.to_owned(), host);
+            .insert(key.to_owned(), host);
     }
 
-    fn mounted(url: &url::Url) -> Option<std::sync::Arc<dyn InProcessHost>> {
-        let name = url.host_str()?;
+    fn mounted(key: &str) -> Option<std::sync::Arc<dyn InProcessHost>> {
         hosts()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(name)
+            .get(key)
             .cloned()
     }
 
@@ -313,7 +312,8 @@ mod client {
     #[derive(Debug, Clone)]
     pub struct HttpClient {
         client: reqwest::Client,
-        /// `VIGIE_UNDER_TEST` was set: a POST or PUT off loopback is refused.
+        /// The in-process key for a socket client, independent of the request URL's host.
+        socket: Option<std::sync::Arc<str>>,
         guarded: bool,
     }
 
@@ -333,23 +333,50 @@ mod client {
             HttpClient::build(env, None, false)
         }
 
+        /// A client that connects only to the given Unix socket, without proxies or redirects. Under
+        /// `VIGIE_UNDER_TEST` the socket path must be mounted with [`mount_host`]; the URL host is not used as a key.
+        pub fn with_unix_socket(
+            env: &Env,
+            path: &str,
+            connect: Duration,
+        ) -> Result<HttpClient, Error> {
+            let builder = Self::builder()
+                .unix_socket(path)
+                .connect_timeout(connect)
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none());
+            Self::from_builder(env, builder, Some(path.into()))
+        }
+
+        fn builder() -> reqwest::ClientBuilder {
+            reqwest::Client::builder()
+                .user_agent("vigie/1")
+                .timeout(Duration::from_secs(60))
+        }
+
         fn build(
             env: &Env,
             connect: Option<Duration>,
             follow_redirects: bool,
         ) -> Result<HttpClient, Error> {
-            let mut builder = reqwest::Client::builder()
-                .user_agent("vigie/1")
-                .timeout(Duration::from_secs(60));
+            let mut builder = Self::builder();
             if !follow_redirects {
                 builder = builder.redirect(reqwest::redirect::Policy::none());
             }
             if let Some(connect) = connect {
                 builder = builder.connect_timeout(connect);
             }
-            let client = builder.build().map_err(Error::internal)?;
+            Self::from_builder(env, builder, None)
+        }
+
+        fn from_builder(
+            env: &Env,
+            builder: reqwest::ClientBuilder,
+            socket: Option<std::sync::Arc<str>>,
+        ) -> Result<HttpClient, Error> {
             Ok(HttpClient {
-                client,
+                client: builder.build().map_err(Error::internal)?,
+                socket,
                 guarded: env.get("VIGIE_UNDER_TEST").is_some(),
             })
         }
@@ -373,7 +400,7 @@ mod client {
             headers: &[(&str, &str)],
             body: Option<String>,
         ) -> Result<Value, HttpFailure> {
-            let prepared = self.prepare(method, url, headers, body.map(String::into_bytes))?;
+            let prepared = Self::prepare(method, url, headers, body.map(String::into_bytes))?;
             let reply = self.dispatch(prepared, None).await?;
             if !(200..300).contains(&reply.status) {
                 let retry_after = reply
@@ -399,7 +426,7 @@ mod client {
             body: Option<String>,
             timeout: Option<Duration>,
         ) -> Result<RawReply, HttpFailure> {
-            let prepared = self.prepare(method, url, headers, body.map(String::into_bytes))?;
+            let prepared = Self::prepare(method, url, headers, body.map(String::into_bytes))?;
             self.dispatch(prepared, timeout).await
         }
 
@@ -412,7 +439,7 @@ mod client {
             body: Vec<u8>,
             timeout: Option<Duration>,
         ) -> Result<RawReply, HttpFailure> {
-            let prepared = self.prepare(method, url, headers, Some(body))?;
+            let prepared = Self::prepare(method, url, headers, Some(body))?;
             self.dispatch(prepared, timeout).await
         }
 
@@ -438,10 +465,8 @@ mod client {
             })
         }
 
-        /// The request for `method` on `url`, refused by the test guard when it would POST or PUT off loopback (a
-        /// mounted in-process host is no network, so it is let through).
+        /// The request for `method` on `url`, before the transport and test guard are applied.
         fn prepare(
-            &self,
             method: &str,
             url: &str,
             headers: &[(&str, &str)],
@@ -450,16 +475,6 @@ mod client {
             let method = method.to_ascii_uppercase();
             let parsed =
                 url::Url::parse(url).map_err(|e| HttpFailure::Transport(format!("{url}: {e}")))?;
-            if self.guarded
-                && (method == "POST" || method == "PUT")
-                && !on_loopback(&parsed)
-                && mounted(&parsed).is_none()
-            {
-                return Err(HttpFailure::Refused(format!(
-                    "a test must not {method} to {}: serve a fake on 127.0.0.1 and point the config at it",
-                    parsed.origin().ascii_serialization()
-                )));
-            }
             Ok(Prepared {
                 method,
                 url: parsed,
@@ -471,13 +486,14 @@ mod client {
             })
         }
 
-        /// Send `prepared`: to its in-process host when one is mounted under its host name, else over the network.
+        /// Send to a mounted host when present, else use the configured transport if the test guard allows it.
         async fn dispatch(
             &self,
             prepared: Prepared,
             timeout: Option<Duration>,
         ) -> Result<RawReply, HttpFailure> {
-            if let Some(host) = mounted(&prepared.url) {
+            let key = self.socket.as_deref().or_else(|| prepared.url.host_str());
+            if let Some(host) = key.and_then(mounted) {
                 let request = HostRequest {
                     method: prepared.method,
                     url: prepared.url,
@@ -490,6 +506,20 @@ mod client {
                     .unwrap_or_else(|_| {
                         Err(HttpFailure::Transport("operation timed out".to_owned()))
                     });
+            }
+            if self.guarded {
+                if let Some(path) = self.socket.as_deref() {
+                    return Err(HttpFailure::Refused(format!(
+                        "a test must not connect to an unmounted Unix socket: {path}"
+                    )));
+                }
+                let method = &prepared.method;
+                if (method == "POST" || method == "PUT") && !on_loopback(&prepared.url) {
+                    return Err(HttpFailure::Refused(format!(
+                        "a test must not {method} to {}: serve a fake on 127.0.0.1 and point the config at it",
+                        prepared.url.origin().ascii_serialization()
+                    )));
+                }
             }
             let method = reqwest::Method::from_bytes(prepared.method.as_bytes())
                 .map_err(|e| HttpFailure::Transport(e.to_string()))?;
@@ -794,6 +824,19 @@ mod tests {
             assert_eq!(request.url.query(), Some("q=1"));
             assert_eq!(request.header("x-test"), Some("yes"));
             assert_eq!(request.body, b"{}");
+        }
+
+        #[test]
+        fn a_guarded_socket_client_does_not_use_a_mount_for_the_url_host() {
+            let (url, _) = serve_once("unmounted-socket-origin.fake", reply(200, &[], "{}"));
+            let client = HttpClient::with_unix_socket(
+                &Env::empty().with("VIGIE_UNDER_TEST", "1"),
+                "/never-mounted.socket",
+                std::time::Duration::from_secs(5),
+            )
+            .unwrap();
+            let got = runtime().block_on(client.json(&url, &[], None));
+            assert!(matches!(got, Err(HttpFailure::Refused(_))), "{got:?}");
         }
 
         #[test]

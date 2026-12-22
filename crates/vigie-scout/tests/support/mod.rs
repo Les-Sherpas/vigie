@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use tempfile::TempDir;
 use vigie_core::{Env, StateDir};
-use vigie_model::{MimicClient, Target};
+use vigie_model::{ModelClient, Target};
 use vigie_testkit::channels::AutoClock;
 use vigie_testkit::mimic::{FakeMimic, Turn};
 
@@ -15,7 +15,7 @@ pub const KEY: &str = "mimic-key-of-the-tests";
 /// A fake Mimic, its state dir holding a key, and a client of it on a clock that never waits.
 pub struct Mimic {
     pub fake: FakeMimic,
-    pub client: MimicClient,
+    pub client: ModelClient,
     pub dir: TempDir,
 }
 
@@ -28,7 +28,7 @@ impl Mimic {
         let fake = FakeMimic::start();
         let dir = TempDir::new().unwrap();
         std::fs::write(dir.path().join("mimic-key"), format!("{KEY}\n")).unwrap();
-        let client = MimicClient::new(
+        let client = ModelClient::new(
             &env(),
             &fake.url,
             StateDir::at(dir.path()),

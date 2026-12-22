@@ -1,6 +1,5 @@
 //! Settings (spec §1.5): the rows Vigie owns in the `Setting` shape and order, with their `set` argv, and the
-//! writes `config set|unset` make on them. The Scout cases and the model rows
-//! and the refusal of any model that is not Mimic's.
+//! writes `config set|unset` make on them, including Scout settings and persisted model refs.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -251,18 +250,25 @@ async fn slack_s_limit_is_written_and_answered_while_its_row_is_not_drawn() {
 }
 
 #[tokio::test]
-async fn a_model_setting_takes_a_mimic_model_only() {
+async fn model_settings_round_trip_omp_refs_and_reject_malformed_refs() {
     let api = server();
     assert_eq!(row(&api, "models.default").await["value"], "mimic/auto");
     assert_eq!(row(&api, "replies.model").await["value"], "");
     for id in ["scout.model", "models.default", "replies.model"] {
+        for model in [
+            "openai-codex/gpt-6.1-terra",
+            "openai-codex/gpt-6.1-terra:xhigh",
+            "openrouter/provider/model:literal",
+        ] {
+            let ok = set(&api, id, model).await;
+            assert_eq!(ok.status, 200, "{id} {model}: {}", ok.text());
+            assert_eq!(row(&api, id).await["value"], model);
+        }
         for (value, words) in [
-            (
-                "anthropic/claude-sonnet-5-5",
-                "only mimic/ models are callable",
-            ),
-            ("openai/gpt-5", "only mimic/ models are callable"),
-            ("claude-sonnet-5-5", "only mimic/ models are callable"),
+            ("claude-sonnet-5-5", "provider/model"),
+            ("/model", "provider/model"),
+            ("openai/bad model", "provider/model"),
+            ("openai-codex/", "names no model after the provider"),
             ("mimic/", "names no model after the provider"),
             ("mimic/claude-sonnet-5-5:turbo", "is not an effort"),
         ] {

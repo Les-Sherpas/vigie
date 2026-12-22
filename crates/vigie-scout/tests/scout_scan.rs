@@ -2,8 +2,8 @@
 //! source and the model a loopback fake Mimic, and the TS jobs suite's `ScoutScan` block (3 cases) on the scheduler,
 //! plus the pause cases and the three-hour stuck-scan guard of spec §1.6.
 //!
-//! There is one inbox and no workspace model, so a scan
-//! with a model it cannot call names its setting (a `scout.model` that is not a Mimic one, written past the check).
+//! The live scan also reads saved non-Mimic models through the OMP transport. An invalid model ref written past the
+//! settings check fails the scan and names its setting.
 //! What the scan told the main session is the events of the recording [`ScanReporter`]; a notice's `[tag] subject` is
 //! the one line the main session reads from them (`[scout] <source>: <text>`).
 //! `startScan`'s case asserts the scan resolves when its connection will not open; its stderr line is `tracing`'s, so
@@ -26,10 +26,12 @@ use serde_json::{Value, json};
 use support::Mimic;
 use tempfile::TempDir;
 use vigie_channels::BoxFuture;
+use vigie_channels::channels::gmail_mcp;
 use vigie_channels::channels::slack_mcp::{SEARCH, SEARCH_PAGE};
 use vigie_channels::exec::FakeExec;
 use vigie_core::{Clock, Error, FakeClock};
 use vigie_db::{Db, testdb};
+use vigie_model::ModelClient;
 use vigie_scout::batch::{Batch, Message};
 use vigie_scout::fetch::{FetchDeps, FetchOptions, Fetched, fetch_source};
 use vigie_scout::handlers::{ScanTasks, ScoutScan, ScoutScanSeams, StartScan, scout_scan};
@@ -38,15 +40,19 @@ use vigie_scout::probe::{Probe, ScanProbe, probe};
 use vigie_scout::reporter::{RecordingReporter, ScanReport, ScanReporter};
 use vigie_scout::row::{ScheduleRow, get_row};
 use vigie_scout::scan::{
-    LiveScan, OpenDb, ScanDeps, ScanFetch, ScanOutcome, ScanPrefilter, scan_source, start_scan,
+    LiveScan, OpenDb, ScanDeps, ScanFetch, ScanOutcome, ScanPrefilter, own_db, scan_source,
+    start_scan,
 };
 use vigie_scout::scheduler::{Action, ActionCtx, Actions, Scheduler};
 use vigie_scout::seed::{ScheduleSeed, ensure_row};
+use vigie_scout::switch::enable_source;
 use vigie_scout::tracker::{Push, SOURCES, Source, claim_scan, cursors, read_scout, unseen};
 use vigie_store::store::list_todos;
 use vigie_store::stored::store_value;
 use vigie_testkit::channels::AutoClock;
+use vigie_testkit::fake_mcp::{FakeMcpServer, ToolAnswer};
 use vigie_testkit::mimic::Turn;
+use vigie_testkit::omp;
 use vigie_testkit::slack::{FakeSlack, Hit, Opened, search_answer};
 
 /// `Date.parse("2026-11-20T12:00:00+01:00") / 1000`: noon in Paris is 11:00 UTC in November.
@@ -276,6 +282,86 @@ async fn the_live_call_judges_a_batch_through_mimic() {
         Some(format!("Bearer {}", support::KEY).as_str())
     );
     assert!(fx.prompts()[0].contains("Can you send the deck by Friday?"));
+}
+
+#[tokio::test]
+async fn the_live_scan_uses_the_saved_scout_model_or_the_saved_default_through_omp() {
+    const DEFAULT: &str = "openai-codex/gpt-6.1-terra:high";
+    const OVERRIDE: &str = "openai-codex/gpt-6.1-terra:xhigh";
+    const MAIL_ID: &str = "deck-request";
+    const MAIL_BODY: &str = "Can you send the deck by Friday?";
+    const TITLE: &str = "Send Nadine the deck";
+    let source = Source::GmailWork;
+    let gmail = FakeMcpServer::start(|tool, args| {
+        let reply = match tool {
+            gmail_mcp::SEARCH if args["query"].as_str().unwrap().ends_with(" in:sent") => {
+                "No messages found".to_owned()
+            }
+            gmail_mcp::SEARCH => format!("1. Message ID: {MAIL_ID}"),
+            gmail_mcp::READ => format!(
+                "Retrieved 1 messages:\n\nMessage ID: {MAIL_ID}\nFrom: Nadine\n\
+                 Date: Thu, 19 Nov 2026 12:00:00 +0000\n\n--- BODY ---\n{MAIL_BODY}"
+            ),
+            _ => return ToolAnswer::Refused(format!("unexpected Gmail tool: {tool}")),
+        };
+        ToolAnswer::Texts(vec![reply])
+    });
+
+    for (saved_scout, expected) in [(Some(OVERRIDE), OVERRIDE), (None, DEFAULT)] {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().to_str().unwrap();
+        let fake = omp::FakeOmp::start();
+        let env = support::env()
+            .with("VIGIE_STATE_DIR", path)
+            .with("VIGIE_CONFIG_DIR", path)
+            .with("VIGIE_OMP_SOCKET", fake.socket.as_str());
+        std::fs::write(
+            dir.path().join("mcp.json"),
+            json!({"mcpServers": {"google-workspace": {"url": gmail.url}}}).to_string(),
+        )
+        .unwrap();
+        let open = own_db(&env);
+        {
+            let db = open().unwrap();
+            enable_source(&db, source.name(), T0).unwrap();
+            assert!(claim_scan(&db, source.name(), T0, T0 - 10_800.0).unwrap());
+            store_value(&db, "models.default", DEFAULT, T0).unwrap();
+            if let Some(model) = saved_scout {
+                store_value(&db, "scout.model", model, T0).unwrap();
+            }
+        }
+        let verdict = json!({"findings": [finding(MAIL_ID, TITLE, "MEDIUM")], "unclear": []});
+        fake.push(omp::text(&verdict.to_string()));
+        let clock: Arc<dyn Clock> = Arc::new(AutoClock::new(T0));
+        let live = LiveScan {
+            model: ModelClient::from_env(&env, Arc::clone(&clock)).unwrap(),
+            reporter: RecordingReporter::new(),
+            push: Arc::new(|_, _| Box::pin(async { Ok(None) })),
+            exec: Arc::new(FakeExec::new()),
+        };
+        start_scan(source, live, Arc::clone(&open), env, clock).await;
+
+        let requests = fake.requests();
+        let [request] = requests.as_slice() else {
+            panic!("expected one OMP request for {expected}, got {requests:?}");
+        };
+        assert_eq!(request["model"], expected);
+        let db = open().unwrap();
+        let todos = list_todos(&db, true, T0).unwrap();
+        let [todo] = todos.as_slice() else {
+            panic!("expected the OMP finding to create one todo for {expected}");
+        };
+        assert_eq!(
+            (todo.title.as_str(), todo.level.as_str()),
+            (TITLE, "MEDIUM")
+        );
+        let unjudged = unseen(&db, source, &[MAIL_ID.to_owned()]).unwrap();
+        assert!(unjudged.is_empty(), "unacknowledged sources: {unjudged:?}");
+        assert_eq!(
+            read_scout(&db, source.name()).unwrap().scan_end_ts,
+            Some(T0)
+        );
+    }
 }
 
 /// A judge that reads its prompt as a model does: a group message calling someone "Camille" in plain text, with no
@@ -755,8 +841,14 @@ async fn an_empty_source_still_acks_its_cursors_and_a_scan_with_no_model_fails_a
         .await;
     assert_eq!(fx.prompts(), Vec::<String>::new());
     assert_eq!(fx.sent(), vec![]);
-    // A `scout.model` Mimic cannot be called with (written past the settings check) fails the scan, named once.
-    store_value(&lock(&fx.db), "scout.model", "openrouter/test/flash", T0).unwrap();
+    // A malformed `scout.model` written past the settings check fails the scan, named once.
+    store_value(
+        &lock(&fx.db),
+        "scout.model",
+        "mimic/auto:invalid-effort",
+        T0,
+    )
+    .unwrap();
     let again = || async {
         scan_source(
             &fx.db,
@@ -770,7 +862,7 @@ async fn an_empty_source_still_acks_its_cursors_and_a_scan_with_no_model_fails_a
     let out = again().await;
     let stopped = out.stopped.clone().unwrap();
     assert!(
-        stopped.contains("scout.model") && stopped.contains("openrouter/test/flash"),
+        stopped.contains("scout.model") && stopped.contains("mimic/auto:invalid-effort"),
         "{stopped}"
     );
     assert_eq!(again().await.failed_scans, 2);
@@ -858,7 +950,7 @@ async fn start_scan_on_a_connection_that_will_not_open_resolves_rather_than_fail
     let fx = Fx::new();
     let open: OpenDb = Arc::new(|| Err(Error::internal("database is locked")));
     let live = LiveScan {
-        mimic: fx.mimic.client.clone(),
+        model: fx.mimic.client.clone(),
         reporter: fx.reporter.clone(),
         push: Arc::new(|_, _| Box::pin(async { Ok(None) })),
         exec: Arc::new(FakeExec::new()),

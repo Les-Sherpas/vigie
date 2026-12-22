@@ -58,8 +58,7 @@ pub use vigie_actions::replies::REPLIES_MODEL;
 pub use vigie_channels::channels::config::FETCH_LIMIT;
 pub use vigie_channels::channels::slack_mcp::SLACK_MAX_CALLS;
 
-/// A model setting's check (spec §1.7): `mimic/<id>` with an optional `:low|medium|high|xhigh|max`, as Mimic's client
-/// resolves it; another provider is refused, as Vigie calls its models through Mimic only.
+/// Check model-ref syntax. OMP resolves exact provider, model and effort at execution.
 fn check_scout_model(model: &str) -> Result<(), Error> {
     check_model(SCOUT_MODEL, model)
 }
@@ -115,7 +114,7 @@ pub const STORED: &[StoredSpec] = &[
         section: Section::Models,
         label: |_| "Default model".to_owned(),
         note: |_| {
-            "The model every call falls back to when the setting of its own is empty. Vigie calls Mimic (mimic/…) over HTTP, so only mimic/ models are taken."
+            "The model every call falls back to when its own setting is empty. Use an OMP catalog model and optional effort, or a Mimic model (mimic/…)."
                 .to_owned()
         },
         kind: StoredKind::Text {

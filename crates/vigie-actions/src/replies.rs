@@ -4,8 +4,8 @@
 //! after a reset finds an old draft only if it cites the same message.
 //!
 //! Differences from TS, none in behaviour: the db sits behind a `Mutex` locked around each sync step and never across
-//! an await; `now` is the injected clock read at each step (TS's `() => Date.now() / 1000`); the drafting model call is
-//! Mimic's ([`DraftDeps::mimic`]), on `replies.model` else `models.default` (spec §1.7). The voice is Overlord's
+//! an await; `now` is the injected clock read at each step (TS's `() => Date.now() / 1000`); drafting uses
+//! [`DraftDeps::model_client`], on `replies.model` else `models.default` (spec §1.7). The voice is Overlord's
 //! setting ([`Voice`], sent with each draft request); the drafting prompt is the Prompts store's
 //! (`vigie_store::prompts::effective`: the user's override, else the shipped default), read at each call.
 
@@ -19,7 +19,7 @@ use vigie_core::template::{TemplateValue, Values, render};
 use vigie_core::{Clock, Error};
 use vigie_db::Db;
 use vigie_model::{
-    DRAFT_MAX_TOKENS, DRAFT_TIMEOUT, MimicClient, Target as ModelTarget, json_reply,
+    DRAFT_MAX_TOKENS, DRAFT_TIMEOUT, ModelClient, Target as ModelTarget, json_reply,
 };
 use vigie_scout::settings::{DEFAULT_MODEL, DEFAULT_MODEL_FALLBACK};
 use vigie_store::prompts::effective;
@@ -206,15 +206,15 @@ pub fn model_ref(db: &Db) -> Result<(&'static str, String), Error> {
     ))
 }
 
-/// [`model_ref`] resolved for Mimic; a stored ref Mimic cannot be called with is refused naming its setting.
+/// [`model_ref`] parsed as a callable target; an invalid stored ref is refused naming its setting.
 pub fn model_of(db: &Db) -> Result<(String, ModelTarget), Error> {
     let (setting, model) = model_ref(db)?;
     let target = ModelTarget::parse(setting, &model)?;
     Ok((model, target))
 }
 
-/// A Mimic that cannot be reached or is not set up is a service the request needs, not a refusal of it: 503 on a route.
-pub(crate) fn mimic_down(e: Error) -> Error {
+/// Translate legacy Mimic setup and connectivity failures to service unavailability (503 on a route).
+pub(crate) fn model_unavailable(e: Error) -> Error {
     match e {
         Error::Refused { message, .. }
             if message.starts_with("Mimic unreachable at ")
@@ -226,10 +226,10 @@ pub(crate) fn mimic_down(e: Error) -> Error {
     }
 }
 
-/// What a draft run goes through: Mimic, the reads of the cited conversation and the chat lookup.
+/// What a draft run uses: the model client, the reads of the cited conversation and the chat lookup.
 #[derive(Clone)]
 pub struct DraftDeps {
-    pub mimic: MimicClient,
+    pub model_client: ModelClient,
     pub fetch: FetchDeps,
     pub chats: ChatDeps,
 }
@@ -559,10 +559,10 @@ pub async fn draft(
         revision,
     })?;
     let stdout = deps
-        .mimic
+        .model_client
         .text(&callable, &prompt, DRAFT_MAX_TOKENS, DRAFT_TIMEOUT)
         .await
-        .map_err(mimic_down)?;
+        .map_err(model_unavailable)?;
     let mut options = parse_options(&stdout)?;
     options.truncate(if parent.is_some() { 1 } else { OPTIONS_MAX });
     let db = locked(db);

@@ -48,14 +48,15 @@ use vigie_channels::channels::slack_mcp::{READ_THREAD, SEND as SLACK_SEND};
 use vigie_channels::mcp::{McpFuture, McpOpener, McpSession};
 use vigie_core::{Clock, Env, Error, StateDir};
 use vigie_db::Db;
-use vigie_model::MimicClient;
+use vigie_model::ModelClient;
 use vigie_store::prompts;
 use vigie_store::reset::{ResetPlan, reset_todos};
 use vigie_store::store::{NewTodo, Todo, TodoSource, add_todo, resolve_todo_id};
-use vigie_store::stored::store_value;
+use vigie_store::stored::{forget_value, store_value};
 use vigie_testkit::db::base_db as testdb;
 use vigie_testkit::fake_mcp::FakeMcp;
 use vigie_testkit::mimic::{FakeMimic, Turn};
+use vigie_testkit::omp::{FakeOmp, text as omp_text};
 use vigie_testkit::slack::{FakeSlack, Opened, thread_answer};
 
 const T0: f64 = 1_800_000_000.0;
@@ -1133,7 +1134,7 @@ struct Harness {
 }
 
 impl Harness {
-    /// A workspace on `openrouter/test/model` whose draft requests carry the voice `Tutoiement. Court.`, the queued model `outputs`, a Google
+    /// A workspace on a fake Mimic whose draft requests carry the voice `Tutoiement. Court.`, the queued model `outputs`, a Google
     /// server holding Nadine's mail (`threaded`: its thread is found, so a reply can go), and a `WhatsApp` server with
     /// the conversation.
     fn new(outputs: &[&str], threaded: bool) -> Harness {
@@ -1163,11 +1164,11 @@ impl Harness {
         );
         let model = Model::start(outputs);
         let clock: Arc<dyn Clock> = Arc::new(StepClock(AtomicU64::new(0)));
-        let mimic = MimicClient::new(&env, &model.mimic.url, StateDir::at(&state), clock).unwrap();
+        let mimic = ModelClient::new(&env, &model.mimic.url, StateDir::at(&state), clock).unwrap();
         let fetch = fetch_deps(&mcp);
         Harness {
             draft: DraftDeps {
-                mimic,
+                model_client: mimic,
                 fetch: fetch.clone(),
                 chats: chats.clone(),
             },
@@ -1340,6 +1341,182 @@ async fn the_draft_goes_to_mimic_on_the_replies_model_with_its_effort() {
         first.drafts[0].model, "mimic/auto:low",
         "the ref is kept on the draft"
     );
+}
+
+#[tokio::test]
+async fn saved_omp_models_draft_replies_and_followups_and_accept_sends_the_acknowledgement() {
+    use vigie_actions::followup_run::{Answer, accept, draft_for};
+    use vigie_store::followups::{CommitmentSpec, DecisionSpec, Origin, Spec, State, insert};
+    use vigie_store::store::set_todo_state;
+
+    const OVERRIDE: &str = "openai-codex/gpt-6.1-terra:xhigh";
+    const DEFAULT: &str = "openai-codex/gpt-6.1-terra:low";
+    let fake = FakeOmp::start();
+    let state = TempDir::new().unwrap();
+    let clock = Arc::new(support::StepClock::at(T0));
+    let mcp = FakeMcp::default();
+    mcp.answer(
+        "whatsapp_messages_list",
+        vec![json!({"items": [
+            {"from_me": false, "id": "WA1", "sender": {"name": "Claire"}, "text": "On se voit demain ?"},
+            {"from_me": false, "id": "WA2", "sender": {"name": "Claire"}, "text": "Quel jour ?"},
+            {"from_me": false, "id": "WA3", "sender": {"name": "Claire"}, "text": "Tu peux envoyer la présentation ?"},
+            {"from_me": false, "id": "WA4", "sender": {"name": "Claire"}, "text": "Tu m'envoies les slides ?"},
+            {"from_me": false, "id": "WA5", "sender": {"name": "Claire"}, "text": "Tu peux t'en charger ?"}
+        ]})],
+    )
+    .answer("whatsapp_send_text", vec![json!({"id": "ACK1"})]);
+    let chats = chat_deps(allowlist("whatsapp", &[(CARO, "Claire")]), &mcp);
+    let fetch = fetch_deps(&mcp);
+    let drafting = DraftDeps {
+        model_client: support::omp_client(&fake, &state, clock.clone()),
+        fetch: fetch.clone(),
+        chats: chats.clone(),
+    };
+    let sending = DecideDeps {
+        fetch,
+        send: send_deps(&mcp),
+        chats,
+    };
+    let voice = Voice::required(Some("Tutoiement. Court.")).unwrap();
+    let db = Mutex::new(base_db());
+    {
+        let db = db.lock().unwrap();
+        store_value(&db, "models.default", DEFAULT, T0).unwrap();
+        store_value(&db, "replies.model", OVERRIDE, T0).unwrap();
+    }
+    for output in [
+        r#"{"options":["Oui, à demain !"]}"#,
+        r#"{"options":["Pas demain, plutôt jeudi."]}"#,
+        r#"{"options":["Désolé, j'ai déjà un rendez-vous."]}"#,
+        r#"{"options":["C'est envoyé !"]}"#,
+        r#"{"options":["Je m'en occupe."]}"#,
+    ] {
+        fake.push(omp_text(output));
+    }
+
+    let reply = cite(&db.lock().unwrap(), "Answer Claire", vec![wa("WA1")]);
+    let drafted = draft(
+        &db,
+        &DraftRequest {
+            id: reply.id,
+            ..DraftRequest::default()
+        },
+        &voice,
+        &drafting,
+        clock.as_ref(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(drafted.drafts[0].body, "Oui, à demain !");
+    assert_eq!(drafted.drafts[0].model, OVERRIDE);
+
+    let followup = |title: &str, msg: &str, spec: Spec| {
+        let db = db.lock().unwrap();
+        let todo = cite(&db, title, vec![wa(msg)]);
+        let id = insert(&db, &todo.id, &wa(msg), &spec, T0).unwrap();
+        (todo, id)
+    };
+    let (_, decision) = followup(
+        "Pick a day",
+        "WA2",
+        Spec::Decision(DecisionSpec {
+            question: "Can we meet tomorrow?".to_owned(),
+            yes: "Tomorrow works".to_owned(),
+            no: "Suggest Thursday".to_owned(),
+        }),
+    );
+    let commitment = || {
+        Spec::Commitment(CommitmentSpec {
+            ask: "Send the slides".to_owned(),
+            deadline: None,
+            language: "fr".to_owned(),
+            origin: Origin::Asked,
+            to: None,
+            due: None,
+        })
+    };
+    let (_, refusal) = followup("Claire asks for the slides", "WA3", commitment());
+    let (completed, done) = followup("Send slides to Claire", "WA4", commitment());
+    let (_, ack) = followup("Accept Claire's request", "WA5", commitment());
+
+    let no = draft_for(
+        &db,
+        decision,
+        Answer::No,
+        None,
+        &voice,
+        &drafting,
+        clock.as_ref(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(no.followup.answer.as_deref(), Some("no"));
+    assert_eq!(
+        no.followup.draft.as_deref(),
+        Some("Pas demain, plutôt jeudi.")
+    );
+
+    forget_value(&db.lock().unwrap(), "replies.model").unwrap();
+    let refused = draft_for(
+        &db,
+        refusal,
+        Answer::No,
+        Some("J'ai déjà un rendez-vous"),
+        &voice,
+        &drafting,
+        clock.as_ref(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        refused.followup.draft.as_deref(),
+        Some("Désolé, j'ai déjà un rendez-vous.")
+    );
+    set_todo_state(&db.lock().unwrap(), &completed.id, "done", None, T0).unwrap();
+    let done = draft_for(
+        &db,
+        done,
+        Answer::Done,
+        None,
+        &voice,
+        &drafting,
+        clock.as_ref(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.followup.draft.as_deref(), Some("C'est envoyé !"));
+    assert!(
+        mcp.args_of("whatsapp_send_text").is_empty(),
+        "drafting never sends"
+    );
+
+    let ack = accept(&db, ack, &voice, &drafting, &sending, clock.as_ref())
+        .await
+        .unwrap();
+    assert_eq!(ack.followup.state, State::Done);
+    assert_eq!(ack.todo_state, "in_progress");
+    assert_eq!(
+        mcp.args_of("whatsapp_send_text"),
+        [json!({"chat": CARO, "reply_to": "WA5", "text": "Je m'en occupe."})]
+    );
+    let requests = fake.requests();
+    let targets: Vec<_> = requests
+        .iter()
+        .map(|request| request["model"].as_str().unwrap())
+        .collect();
+    assert_eq!(targets, [OVERRIDE, OVERRIDE, DEFAULT, DEFAULT, DEFAULT]);
+    for (request, (brief, tokens)) in requests.iter().zip([
+        ("On se voit demain ?", 8_000),
+        ("Suggest Thursday", 8_000),
+        ("J'ai déjà un rendez-vous", 8_000),
+        ("The user did what they said they would", 8_000),
+        ("The user takes on what the sender asked", 2_000),
+    ]) {
+        let prompt = request["input"][0]["content"].as_str().unwrap();
+        assert!(prompt.contains(brief), "{prompt}");
+        assert_eq!(request["max_output_tokens"], tokens);
+    }
 }
 
 /// `replies.model`, else `models.default`, else `mimic/auto`.
@@ -1677,13 +1854,13 @@ async fn draft_refuses_a_revision_of_another_reply_a_closed_draft_and_a_long_ins
 }
 
 #[tokio::test]
-async fn draft_refuses_a_replies_model_mimic_cannot_be_called_with_and_runs_nothing() {
+async fn draft_refuses_a_malformed_stored_model_without_running_or_storing_a_draft() {
     let h = Harness::new(&[r#"{"options": ["a"]}"#], false);
     h.db.lock()
         .unwrap()
         .conn()
         .execute(
-            "INSERT OR REPLACE INTO settings (id, value, updated_ts) VALUES ('replies.model', 'openrouter/test/model', 1)",
+            "INSERT OR REPLACE INTO settings (id, value, updated_ts) VALUES ('replies.model', 'openrouter/', 1)",
             [],
         )
         .unwrap();
@@ -1691,7 +1868,7 @@ async fn draft_refuses_a_replies_model_mimic_cannot_be_called_with_and_runs_noth
     let e = h.draft(&todo.id).await.unwrap_err();
     assert!(
         e.message()
-            .starts_with("replies.model is \"openrouter/test/model\": "),
+            .starts_with("replies.model is \"openrouter/\": "),
         "{e:?}"
     );
     assert!(h.model.runs().is_empty());

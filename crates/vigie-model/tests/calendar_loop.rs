@@ -12,10 +12,12 @@ use support::{StepClock, client, state};
 use vigie_channels::mcp::{McpFailure, McpFuture, McpOpener, McpSession};
 use vigie_core::{Clock, SystemClock};
 use vigie_model::{
-    ALLOWED_TOOLS, CalendarOrder, MAX_TURNS, Report, TOOL_RESULT_MAX, Target, parse_report,
+    ALLOWED_TOOLS, CalendarOrder, MAX_TURNS, ModelClient, Report, TOOL_RESULT_MAX, Target,
+    parse_report,
 };
 use vigie_testkit::fake_mcp::FakeMcp;
 use vigie_testkit::mimic::{FakeMimic, ToolUse, Turn};
+use vigie_testkit::omp::{self, FakeOmp};
 
 const SERVER: &str = "google-perso";
 const PROMPT: &str = "Look the event up.";
@@ -165,6 +167,104 @@ async fn a_tool_outside_the_two_is_answered_not_allowed_and_never_reaches_the_se
             {"type": "tool_result", "tool_use_id": "t2", "content": "{\"id\":\"ev1\"}"},
         ])
     );
+}
+
+fn responses_function(call_id: &str, name: &str, arguments: &str) -> Value {
+    json!({
+        "type": "function_call",
+        "id": format!("provider-signature-{call_id}"),
+        "call_id": call_id,
+        "name": name,
+        "arguments": arguments,
+        "status": "completed",
+    })
+}
+
+async fn run_omp(omp: &FakeOmp, mcp: &FakeMcp) -> Report {
+    let dir = tempfile::tempdir().unwrap();
+    let env = support::env().with("VIGIE_OMP_SOCKET", &omp.socket);
+    let client = ModelClient::new(
+        &env,
+        "",
+        vigie_core::StateDir::at(dir.path()),
+        Arc::new(StepClock::default()),
+    )
+    .unwrap();
+    let target = Target::parse("scout.model", "openai-codex/gpt-6.1-terra:xhigh").unwrap();
+    CalendarOrder::new(&client, mcp, &target, SERVER, PROMPT)
+        .run()
+        .await
+}
+
+#[tokio::test]
+async fn responses_calendar_replays_signed_items_and_only_executes_allowed_functions() {
+    let fake = FakeOmp::start();
+    let output = json!([
+        {"type": "reasoning", "id": "rs_test", "summary": [], "encrypted_content": "provider-data"},
+        {"type": "message", "id": "msg_test", "role": "assistant", "phase": "commentary",
+            "content": [{"type": "output_text", "text": "Let me check the calendar."}]},
+        responses_function("call_1", "delete_calendar", "{}"),
+        responses_function("call_2", "get_events", r#"{"calendar_id":"primary"}"#),
+    ]);
+    fake.push(json!({"status": "completed", "output": output}));
+    fake.push(omp::text(&done("ev1")));
+    let mcp = fake_mcp();
+    assert!(matches!(run_omp(&fake, &mcp).await, Report::Done { .. }));
+    assert_eq!(
+        mcp.calls(),
+        [(
+            SERVER.to_owned(),
+            "get_events".to_owned(),
+            json!({"calendar_id": "primary"})
+        )]
+    );
+    let requests = fake.requests();
+    let tools = requests[0]["tools"].as_array().unwrap();
+    assert_eq!(
+        tools
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ALLOWED_TOOLS
+    );
+    assert_eq!(tools[0]["type"], "function");
+    assert_eq!(tools[0]["strict"], false);
+    assert_eq!(tools[0]["parameters"], listing()[0]["inputSchema"]);
+    for request in &requests {
+        assert_eq!(request["model"], "openai-codex/gpt-6.1-terra:xhigh");
+        assert_eq!(request["tool_choice"], "auto");
+        assert_eq!(request["max_output_tokens"], 8000);
+    }
+    let history = requests[1]["input"].as_array().unwrap();
+    assert_eq!(history[0], json!({"role": "user", "content": PROMPT}));
+    assert_eq!(&history[1..5], output.as_array().unwrap());
+    assert_eq!(
+        history[5],
+        json!({"type": "function_call_output", "call_id": "call_1", "output": "Tool error: tool not allowed"})
+    );
+    assert_eq!(
+        history[6],
+        json!({"type": "function_call_output", "call_id": "call_2", "output": "Meeting at 10:00"})
+    );
+}
+
+#[tokio::test]
+async fn a_malformed_responses_function_turn_does_not_execute_any_tool() {
+    let fake = FakeOmp::start();
+    fake.push(json!({
+        "status": "completed",
+        "output": [
+            responses_function("call_1", "manage_event", "{}"),
+            responses_function("call_2", "get_events", "[]"),
+        ]
+    }));
+    let mcp = fake_mcp();
+    assert_eq!(
+        run_omp(&fake, &mcp).await,
+        Report::Failed("OMP returned a malformed function call".to_owned())
+    );
+    let calls = mcp.calls();
+    assert!(calls.is_empty(), "unexpected calendar calls: {calls:?}");
 }
 
 #[tokio::test]
